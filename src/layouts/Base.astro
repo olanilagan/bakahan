@@ -3,19 +3,27 @@ import '../styles/global.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import { LANGS, switchLangPath, useT, type Lang } from '../i18n/utils';
+import { PHOTOS, type PhotoKey } from '../lib/photos';
 
 interface Props {
   lang: Lang;
   title?: string;
   description?: string;
   noindex?: boolean;
+  /** Photo used for the share preview (Facebook, Messenger, Viber). Defaults to the home page photo. */
+  image?: PhotoKey;
+  /** Set for guides: shows as an article, with its publish date, when shared. */
+  article?: { published: Date; modified?: Date };
 }
-const { lang, title, description, noindex = false } = Astro.props;
+const { lang, title, description, noindex = false, image = 'hero-brahman-lipa', article } = Astro.props;
 const t = useT(lang);
 const fullTitle = title ? `${title} · Bakahan` : `Bakahan · ${t('site.tagline')}`;
 const desc = description ?? t('site.description');
 const site = Astro.site ?? new URL('https://bakahan.com');
 const canonical = new URL(Astro.url.pathname, site).toString();
+// 1200x630 JPEGs in public/images/og/, the size Facebook and Messenger expect.
+const ogImage = new URL(`/images/og/${image}.jpg`, site).toString();
+const ogImageAlt = PHOTOS[image].alt[lang];
 ---
 
 <!doctype html>
@@ -36,12 +44,21 @@ const canonical = new URL(Astro.url.pathname, site).toString();
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 
     <!-- Social sharing previews (Facebook / Messenger / Viber) -->
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={article ? 'article' : 'website'} />
     <meta property="og:site_name" content="Bakahan" />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={desc} />
     <meta property="og:url" content={canonical} />
     <meta property="og:locale" content={lang === 'fil' ? 'fil_PH' : 'en_PH'} />
+    <meta property="og:locale:alternate" content={lang === 'fil' ? 'en_PH' : 'fil_PH'} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={ogImageAlt} />
+    {article && <meta property="article:published_time" content={article.published.toISOString()} />}
+    {article?.modified && <meta property="article:modified_time" content={article.modified.toISOString()} />}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={ogImage} />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

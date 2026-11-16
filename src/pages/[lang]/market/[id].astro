@@ -66,7 +66,7 @@ const price =
     : `${formatPeso(listing.price)} ${listing.price_unit === 'kg' ? t('market.perKg') : t('market.perHead')}`;
 ---
 
-<Base lang={lang} title={listing.title} description={`${listing.title} · ${listing.region}`}>
+<Base lang={lang} title={listing.title} description={`${listing.title} · ${listing.region}`} image="brahman-bulls-paddock">
   <section class="page-head">
     <div class="container">
       <a class="small" href={href(lang, '/market')}>← {t('market.title')}</a>

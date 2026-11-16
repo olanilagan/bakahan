@@ -14,7 +14,7 @@ const ads = ADSENSE_CLIENT !== '';
 
 {
   lang === 'fil' ? (
-    <InfoPage lang={lang} title="Patakaran sa privacy" updated="Huling binago: Nobyembre 12, 2026">
+    <InfoPage lang={lang} title="Patakaran sa privacy" updated="Huling binago: Nobyembre 16, 2026">
       <p>Ipinapaliwanag dito kung anong personal na impormasyon ang kinokolekta ng bakahan.com, bakit, at ano ang mga karapatan mo sa ilalim ng Data Privacy Act of 2012 (Republic Act 10173).</p>
       <h2>Ano ang kinokolekta namin</h2>
       <ul>
@@ -37,6 +37,7 @@ const ads = ADSENSE_CLIENT !== '';
         <li><strong>bk_session:</strong> pinapanatili kang naka-log in. Kailangan ito.</li>
         <li><strong>lang:</strong> naaalala ang napili mong wika.</li>
         <li><strong>Cloudflare Turnstile:</strong> sinusuri kung tao ang nagpapadala ng form.</li>
+        <li><strong>Cloudflare Web Analytics:</strong> binibilang kung ilan ang bumibisita at aling pahina ang binabasa, nang walang cookies at hindi ka sinusundan sa ibang site.</li>
       </ul>
       {ads && <p><strong>Advertising:</strong> Gumagamit ang site ng Google AdSense. Maaaring gumamit ang Google ng cookies para magpakita ng ads batay sa pagbisita mo sa site na ito at sa iba pa. Puwede mo itong i-off sa Google Ads Settings.</p>}
       <h2>Kanino namin ibinabahagi</h2>
@@ -48,7 +49,7 @@ const ads = ADSENSE_CLIENT !== '';
       <p><a href={href(lang, '/terms')}>Basahin din ang mga tuntunin ng paggamit.</a></p>
     </InfoPage>
   ) : (
-    <InfoPage lang={lang} title="Privacy policy" updated="Last updated: November 12, 2026">
+    <InfoPage lang={lang} title="Privacy policy" updated="Last updated: November 16, 2026">
       <p>This page explains what personal information bakahan.com collects, why, and your rights under the Philippine Data Privacy Act of 2012 (Republic Act 10173).</p>
       <h2>What we collect</h2>
       <ul>
@@ -71,6 +72,7 @@ const ads = ADSENSE_CLIENT !== '';
         <li><strong>bk_session:</strong> keeps you logged in. Required.</li>
         <li><strong>lang:</strong> remembers your language choice.</li>
         <li><strong>Cloudflare Turnstile:</strong> checks that forms are sent by a person.</li>
+        <li><strong>Cloudflare Web Analytics:</strong> counts visits and which pages are read, without cookies and without tracking you across other sites.</li>
       </ul>
       {ads && <p><strong>Advertising:</strong> This site uses Google AdSense. Google may use cookies to show ads based on your visits to this and other sites. You can turn this off in Google Ads Settings.</p>}
       <h2>Who we share it with</h2>
