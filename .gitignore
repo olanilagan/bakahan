@@ -32,3 +32,6 @@ pnpm-debug.log*
 # Original photos dropped for processing (may contain GPS metadata)
 assets/incoming/**
 !assets/incoming/**/
+
+# Private personal app (deployed separately to olan.bakahan.com). Never commit to this public repo.
+money-olan-bakahan/
