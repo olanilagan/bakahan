@@ -1,1 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#1f4d2b"/><text x="32" y="43" font-family="system-ui,sans-serif" font-size="30" font-weight="700" fill="#f7ecd4" text-anchor="middle">BF</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#1f4d2b"/>
+  <path d="M5 55 H59" stroke="#2f6f3e" stroke-width="3" stroke-linecap="round"/>
+  <!-- tail -->
+  <path d="M55.6 28 C58.2 33 58.2 40 57.2 46" stroke="#e9e6dc" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  <path d="M57.2 45 l-1.4 4 l2.9 -0.5 z" fill="#5b5146"/>
+  <!-- far legs -->
+  <path d="M31 40 L30.6 53 h2.6 L34 41 Z M50 40 L50.4 53 h2.6 L53.5 40 Z" fill="#cdc8ba"/>
+  <!-- body with shoulder hump -->
+  <path d="M23 28 C23.5 22 26 16.5 30.5 15.8 C34 15.3 35.8 18.5 37 21 C43 20.6 50 21 54 23
+           C57.8 25 57.8 31 56.8 35 C55.8 39.5 53 42.5 48 43 C42 43.6 35 43.5 30 42.6
+           C26 41.9 23.5 38 23 33 Z" fill="#f4f2ea"/>
+  <path d="M37 21 C36 22.5 35 25 35.5 27.5" stroke="#dedacd" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+  <!-- near legs -->
+  <path d="M26.5 39 L25.8 53 h2.8 L31 41 Z M46 41 L46.4 53 h2.8 L50 40 Z" fill="#f4f2ea"/>
+  <path d="M25.8 52 h2.8 v1.8 h-2.8z M46.4 52 h2.8 v1.8 h-2.8z M30.6 52 h2.6 v1.8 h-2.6z M50.4 52 h2.6 v1.8 h-2.6z" fill="#3b342d"/>
+  <!-- neck and hanging dewlap -->
+  <path d="M24.5 26 C20.5 28 17.5 32 17 36.5 C17.6 40.5 20.5 45.5 24 46.8 C25.6 47.3 26.8 46 26.8 44 C27 39 26.5 33.5 25.5 29 Z" fill="#ebe8de"/>
+  <path d="M19 38.5 C20.5 41.5 22.3 43.8 24.3 45" stroke="#d9d5c8" stroke-width="0.9" fill="none" stroke-linecap="round"/>
+  <!-- head, lowered to graze -->
+  <path d="M25 26.5 C23 24 18.5 23.8 15.8 25.8 C13 28 10.6 32 8.8 35.4 C7.8 37.4 8.6 39.8 11 40.2
+           C13.4 40.6 15.6 39.4 17.3 37.6 C20 34.8 23 31.8 25.3 29.6 Z" fill="#f4f2ea"/>
+  <!-- muzzle -->
+  <path d="M8.8 35.4 C7.8 37.4 8.6 39.8 11 40.2 C12.6 40.4 14 39.9 15.1 39.1 C13.2 38 11.2 36.4 9.9 34.2 Z" fill="#7d7266"/>
+  <!-- grass stalk in mouth -->
+  <path d="M12 39.6 C9.8 43.2 8.2 48 7.4 54" stroke="#7cc24a" stroke-width="1.9" fill="none" stroke-linecap="round"/>
+  <path d="M10 44 C6.5 42.8 4.4 40.6 3.6 37.4 C6.4 38.8 8.6 40.6 10 44 Z" fill="#8fd056"/>
+  <path d="M8.5 49 C11.8 47.6 14 45 14.6 41.8 C12.4 43.8 10.2 46 8.5 49 Z" fill="#6fb33f"/>
+  <path d="M12 39.7 C14.4 39.4 16.6 40.4 17.8 42.2 C15.6 41.6 13.6 41.2 12 39.7 Z" fill="#8fd056"/>
+  <!-- long drooping Brahman ear -->
+  <path d="M21.8 26.4 C19.4 27.8 18.2 31.5 18.4 35.8 C18.5 38 19.8 39 20.8 37.6 C22 34.6 22.8 30.8 23.6 27.6 Z" fill="#dad6c9"/>
+  <!-- short horn -->
+  <path d="M21.2 25 C21.4 23 22.3 21.8 23.5 21.4 C23.1 22.8 23 24 23.2 25.2 Z" fill="#b9ae96"/>
+  <!-- eye -->
+  <circle cx="16.6" cy="29.8" r="0.95" fill="#2a241f"/>
+</svg>

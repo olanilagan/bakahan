@@ -1,19 +1,18 @@
-# Bakahan Farm tracker
+# Bakahan farm tracker
 
 The private day-to-day tracker for the farm, at https://farm.bakahan.com. It records cattle, weights, treatments, pens, feeds and silage stock, and money. It's separate from the public site: it has its own Worker (`farm`), its own D1 database (`farm`) and its own Cloudflare Access application.
 
 ## Who can get in
 The app checks two things before letting anyone in:
-1. **Cloudflare Access** (Zero Trust → Access → Applications → Bakahan Farm) asks for a one-time code sent to the person's email. Only the emails in its policy get a code.
+1. **Cloudflare Access** (Zero Trust → Access → Applications → the farm.bakahan.com app) asks for a one-time code sent to the person's email. Only the emails in its policy get a code.
 2. **The Worker** verifies the Access token on every request, then looks the email up in the `members` table. The owner comes from the `OWNER_EMAIL` secret. Everyone else is added on the More screen in the app.
 
 To add someone, add their email in both places: the Access policy, and More → People in the app.
 
 | Role | Can do |
 |---|---|
-| Owner | Everything, including managing the people list |
-| Family | Everything except managing people |
-| Caretaker | Record and edit cattle, weights, treatments, pens and feeds. Can't see money, buying or selling prices, or feed costs. Can't delete. |
+| Admin | Everything: money, prices, deleting entries, and managing the people list. The owner (`OWNER_EMAIL`) is always an admin and can't be removed. |
+| Staff | Record and edit cattle, weights, treatments, pens and feeds. Can't see money, buying or selling prices, or feed costs, and can't delete. |
 
 ## Deploy
 From this folder:

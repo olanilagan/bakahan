@@ -3,15 +3,15 @@
 // Security layers:
 //   1. Cloudflare Access (dashboard) gates farm.bakahan.com with email one-time codes.
 //   2. This Worker re-verifies the Access JWT on every request and fails closed.
-//   3. The signed-in email must be an active member (table `members`); the owner comes from
-//      the OWNER_EMAIL secret. Roles: owner > family > caretaker. Caretakers never receive
+//   3. The signed-in email must be an active member (table `members`); the owner (OWNER_EMAIL
+//      secret) is always an admin and can't be removed. Roles: admin > staff. Staff never receive
 //      money data or price/cost fields.
 //   4. Writes require a same-origin JSON request (CSRF), and every column is whitelisted.
 
-const ROLES = { caretaker: 1, family: 2, owner: 3 };
+const ROLES = { staff: 1, admin: 2 };
 
 // Column rules: t = text (max length), int, num, date, enum. `secret` columns are hidden
-// from caretakers on read and ignored from them on write.
+// from staff on read and ignored from them on write.
 const T = (max = 200) => ({ type: "text", max });
 const DATE = { type: "date" };
 const INT = { type: "int" };
@@ -20,12 +20,12 @@ const ENUM = (...values) => ({ type: "enum", values });
 
 const RESOURCES = {
   pens: {
-    read: "caretaker", write: "caretaker", del: "family",
+    read: "staff", write: "staff", del: "admin",
     required: ["name"],
     cols: { name: T(60), capacity: INT, feed: T(120), last_cleaned: DATE, notes: T(1000), archived: ENUM(0, 1) },
   },
   cattle: {
-    read: "caretaker", write: "caretaker", del: "family",
+    read: "staff", write: "staff", del: "admin",
     required: ["tag"],
     cols: {
       tag: T(40), tag_color: T(30), vid: T(60), breed: T(60),
@@ -38,12 +38,12 @@ const RESOURCES = {
     },
   },
   weights: {
-    read: "caretaker", write: "caretaker", del: "family",
+    read: "staff", write: "staff", del: "admin",
     required: ["cattle_id", "date", "kg"],
     cols: { cattle_id: INT, date: DATE, kg: NUM, method: ENUM("scale", "tape", "estimate") },
   },
   health: {
-    read: "caretaker", write: "caretaker", del: "family",
+    read: "staff", write: "staff", del: "admin",
     required: ["date", "kind"],
     cols: {
       cattle_id: INT, pen_id: INT, date: DATE,
@@ -52,7 +52,7 @@ const RESOURCES = {
     },
   },
   feeds: {
-    read: "caretaker", write: "caretaker", del: "family",
+    read: "staff", write: "staff", del: "admin",
     required: ["name"],
     cols: {
       name: T(80), category: ENUM("concentrate", "forage", "silage", "mineral", "medicine", "other"),
@@ -61,12 +61,12 @@ const RESOURCES = {
     },
   },
   stock_moves: {
-    read: "caretaker", write: "caretaker", del: "family",
+    read: "staff", write: "staff", del: "admin",
     required: ["feed_id", "date", "qty"],
     cols: { feed_id: INT, date: DATE, qty: NUM, pen_id: INT, notes: T(300) },
   },
   money: {
-    read: "family", write: "family", del: "family",
+    read: "admin", write: "admin", del: "admin",
     required: ["date", "description", "category"],
     cols: {
       date: DATE, description: T(200), category: T(40), amount_in: NUM, amount_out: NUM,
@@ -117,17 +117,17 @@ async function api(request, env, url, me) {
   if (parts[0] === "summary" && m === "GET") return json(await summary(db, me));
 
   if (parts[0] === "members") {
-    if (!can(me, "owner")) throw new HttpError(403, "forbidden");
+    if (!can(me, "admin")) throw new HttpError(403, "forbidden");
     if (m === "GET") {
-      const { results } = await db.prepare("SELECT email, name, role, active, created_at FROM members ORDER BY role DESC, name").all();
-      return json(results);
+      const { results } = await db.prepare("SELECT email, name, role, active, created_at FROM members ORDER BY role, name").all();
+      return json(results.map((r) => ({ ...r, fixed: r.email === ownerEmail(env) })));
     }
     if (m === "POST") {
       const b = await body(request);
       const email = String(b.email || "").trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) throw new HttpError(400, "bad_email");
       const role = b.role;
-      if (role !== "family" && role !== "caretaker") throw new HttpError(400, "bad_role");
+      if (role !== "admin" && role !== "staff") throw new HttpError(400, "bad_role");
       if (email === ownerEmail(env)) throw new HttpError(400, "owner_is_fixed");
       const name = String(b.name || "").trim().slice(0, 60);
       const active = b.active === 0 ? 0 : 1;
@@ -143,7 +143,7 @@ async function api(request, env, url, me) {
   if (parts[0] === "cattle" && parts[1] && m === "GET") return json(await cattleDetail(db, me, toId(parts[1])));
 
   if (parts[0] === "money" && parts[1] === "balances" && m === "GET") {
-    if (!can(me, "family")) throw new HttpError(403, "forbidden");
+    if (!can(me, "admin")) throw new HttpError(403, "forbidden");
     const { results } = await db.prepare(
       "SELECT COALESCE(via, 'other') AS via, round(sum(amount_in) - sum(amount_out), 2) AS balance FROM money GROUP BY 1"
     ).all();
@@ -152,7 +152,7 @@ async function api(request, env, url, me) {
 
   // Move money between accounts (e.g. BPI to cash). Not income or spending; any bank fee is an expense.
   if (parts[0] === "money" && parts[1] === "transfer" && m === "POST") {
-    if (!can(me, "family")) throw new HttpError(403, "forbidden");
+    if (!can(me, "admin")) throw new HttpError(403, "forbidden");
     const b = await body(request);
     const via = RESOURCES.money.cols.via;
     const date = coerce("date", DATE, b.date);
@@ -305,7 +305,7 @@ async function summary(db, me) {
       UNION ALL SELECT 'stock', s.date, f.name || ' ' || (CASE WHEN s.qty > 0 THEN '+' ELSE '' END) || printf('%g', s.qty) || ' ' || f.unit, s.created_by FROM stock_moves s JOIN feeds f ON f.id = s.feed_id
       ORDER BY 2 DESC LIMIT 15`),
   ];
-  if (can(me, "family")) {
+  if (can(me, "admin")) {
     stmts.push(db.prepare(`SELECT substr(date,1,7) month, sum(amount_in) money_in, sum(amount_out) money_out
       FROM money WHERE category != 'Transfer' GROUP BY month ORDER BY month DESC LIMIT 6`));
   }
@@ -324,7 +324,7 @@ function clean(res, input, me, creating) {
   const out = {};
   for (const [col, rule] of Object.entries(res.cols)) {
     if (!(col in input)) continue;
-    if (rule.secret && !can(me, "family")) continue;
+    if (rule.secret && !can(me, "admin")) continue;
     out[col] = coerce(col, rule, input[col]);
   }
   for (const col of res.required) {
@@ -347,7 +347,7 @@ function coerce(col, rule, v) {
 }
 
 function redact(res, row, me) {
-  if (can(me, "family") || !row) return row;
+  if (can(me, "admin") || !row) return row;
   const out = { ...row };
   for (const [col, rule] of Object.entries(res.cols)) if (rule.secret) delete out[col];
   return out;
@@ -378,10 +378,12 @@ async function memberFor(env, email) {
   if (!email) return null;
   const owner = ownerEmail(env);
   if (owner && email === owner) {
-    await env.DB.prepare("INSERT OR IGNORE INTO members (email, name, role) VALUES (?, '', 'owner')").bind(email).run();
-    return { email, role: "owner", name: (await env.DB.prepare("SELECT name FROM members WHERE email = ?").bind(email).first())?.name || "" };
+    await env.DB.prepare(
+      "INSERT INTO members (email, name, role) VALUES (?, '', 'admin') ON CONFLICT(email) DO UPDATE SET role = 'admin', active = 1"
+    ).bind(email).run();
+    return { email, role: "admin", name: (await env.DB.prepare("SELECT name FROM members WHERE email = ?").bind(email).first())?.name || "" };
   }
-  const row = await env.DB.prepare("SELECT email, name, role FROM members WHERE email = ? AND active = 1 AND role != 'owner'").bind(email).first();
+  const row = await env.DB.prepare("SELECT email, name, role FROM members WHERE email = ? AND active = 1").bind(email).first();
   return row || null;
 }
 

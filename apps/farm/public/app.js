@@ -1,4 +1,4 @@
-// Bakahan Farm tracker — plain JS, no build step.
+// Bakahan farm tracker — plain JS, no build step.
 // All text that comes from the database goes through esc() or textContent.
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -11,13 +11,12 @@ const peso = (n) => n == null ? "" : new Intl.NumberFormat("en-PH", { style: "cu
 const num = (n, d = 0) => n == null ? "" : Number(n).toLocaleString("en-PH", { maximumFractionDigits: d });
 const fmtDate = (s) => s ? new Date(s + "T00:00:00").toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric" }) : "";
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
-const isFamily = () => S.me && (S.me.role === "family" || S.me.role === "owner");
-const isOwner = () => S.me && S.me.role === "owner";
+const isAdmin = () => S.me && S.me.role === "admin";
 const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : "";
 
 const ERRORS = {
   pen_not_empty: "Move the cattle out of this pen first.",
-  not_a_member: "Your email is not on the farm list yet. Ask the owner to add you.",
+  not_a_member: "Your email is not on the farm list yet. Ask an admin to add you.",
   forbidden: "You don't have access to that.",
 };
 
@@ -127,10 +126,10 @@ function cattleFields() {
     { name: "acquired_on", label: "Date arrived", type: "date", half: true, value: today() },
     { name: "source", label: "Bought from" },
   ];
-  if (isFamily()) f.push({ name: "buy_price", label: "Buying price (₱)", type: "number" });
+  if (isAdmin()) f.push({ name: "buy_price", label: "Buying price (₱)", type: "number" });
   f.push({ name: "status", label: "Status", type: "select", options: STATUS, half: true },
     { name: "exit_date", label: "Date sold / died", type: "date", half: true });
-  if (isFamily()) f.push({ name: "sale_price", label: "Selling price (₱)", type: "number" });
+  if (isAdmin()) f.push({ name: "sale_price", label: "Selling price (₱)", type: "number" });
   f.push({ name: "notes", label: "Notes", type: "textarea" });
   return f;
 }
@@ -168,7 +167,7 @@ function feedFields() {
     { name: "reorder_at", label: "Warn me when stock is at or below", type: "number", half: true },
     { name: "supplier", label: "Supplier", half: true },
   ];
-  if (isFamily()) f.push({ name: "cost_per_unit", label: "Cost per unit (₱)", type: "number" });
+  if (isAdmin()) f.push({ name: "cost_per_unit", label: "Cost per unit (₱)", type: "number" });
   f.push(
     { name: "location", label: "Stored where", half: true },
     { name: "quality", label: "Quality", half: true },
@@ -201,7 +200,7 @@ const moneyFields = () => [
 
 // Shortcuts used by several screens
 const add = (table, fields, title, values) => openForm({ title, fields, values, onSave: (d) => api(table, { method: "POST", body: d }) });
-const edit = (table, fields, title, row, canDelete = isFamily()) => openForm({
+const edit = (table, fields, title, row, canDelete = isAdmin()) => openForm({
   title, fields, values: row,
   onSave: (d) => api(`${table}/${row.id}`, { method: "PUT", body: d }),
   onDelete: canDelete ? () => api(`${table}/${row.id}`, { method: "DELETE" }) : null,
@@ -340,7 +339,7 @@ async function cattleDetail(id) {
     <section class="card"><h2>Weights</h2>${wRows.length ? `<div class="scroll"><table>
       <tr><th>Date</th><th class="num">kg</th><th class="num">kg/day</th><th>How</th><th></th></tr>
       ${wRows.map((x) => `<tr><td>${fmtDate(x.date)}</td><td class="num">${num(x.kg, 1)}</td><td class="num">${x.gain != null ? num(x.gain, 2) : ""}</td><td>${esc(cap(x.method))}</td>
-        <td class="num">${isFamily() ? `<button class="btn ghost small" data-delw="${x.id}">Delete</button>` : ""}</td></tr>`).join("")}
+        <td class="num">${isAdmin() ? `<button class="btn ghost small" data-delw="${x.id}">Delete</button>` : ""}</td></tr>`).join("")}
     </table></div>` : `<p class="muted">Not weighed yet.</p>`}</section>
     <section class="card"><h2>Health</h2>${health.length ? `<ul class="list">${health.map((h) =>
       `<li class="row" data-h="${h.id}"><span class="main"><span class="title">${esc(KIND.find(([k]) => k === h.kind)?.[1] || h.kind)}${h.product ? " · " + esc(h.product) : ""}</span>
@@ -414,7 +413,7 @@ async function feedDetail(id) {
       <tr><th>Date</th><th class="num">Qty</th><th>Pen</th><th>Notes</th><th>By</th><th></th></tr>
       ${moves.map((m) => `<tr><td>${fmtDate(m.date)}</td><td class="num ${m.qty > 0 ? "in" : "out"}">${m.qty > 0 ? "+" : ""}${num(m.qty, 1)}</td>
         <td>${esc(m.pen_name)}</td><td>${esc(m.notes)}</td><td class="small muted">${esc((m.created_by || "").split("@")[0])}</td>
-        <td class="num">${isFamily() ? `<button class="btn ghost small" data-del="${m.id}">Delete</button>` : ""}</td></tr>`).join("")}
+        <td class="num">${isAdmin() ? `<button class="btn ghost small" data-del="${m.id}">Delete</button>` : ""}</td></tr>`).join("")}
     </table></div>` : `<p class="muted">No stock recorded yet. Use "Received" to enter what you have now.</p>`}</section>`;
   $("#used").onclick = () => recordMove(-1, f.id);
   $("#recv").onclick = () => recordMove(1, f.id);
@@ -426,7 +425,7 @@ async function feedDetail(id) {
 }
 
 async function money(params) {
-  if (!isFamily()) { view.innerHTML = `<p class="empty">Only the owner and family can see money.</p>`; return; }
+  if (!isAdmin()) { view.innerHTML = `<p class="empty">Only admins can see money.</p>`; return; }
   const month = params.get("m") || today().slice(0, 7);
   const [rows, balances] = await Promise.all([api("money?month=" + month), api("money/balances")]);
   const real = rows.filter((r) => r.category !== "Transfer"); // transfers move money, they aren't in or out
@@ -475,7 +474,7 @@ async function money(params) {
 }
 
 async function more() {
-  const [health, members] = await Promise.all([api("health"), isOwner() ? api("members") : null]);
+  const [health, members] = await Promise.all([api("health"), isAdmin() ? api("members") : null]);
   await needLists("cattle", "pens");
   view.innerHTML = `
     <h1>More</h1>
@@ -486,10 +485,10 @@ async function more() {
         <td>${esc(h.tag || (h.pen_name ? "Pen " + h.pen_name : ""))}</td><td>${esc([h.product, h.dose].filter(Boolean).join(" · "))}</td></tr>`).join("")}</table></div>`
       : `<p class="muted">No treatments yet.</p>`}</section>
     ${members ? `<section class="card"><h2>People</h2>
-      <p class="small muted">Family see everything. Caretakers can record cattle, weights, treatments, pens and feeds, but can't see money or prices.
+      <p class="small muted">Admins see and manage everything. Staff can record cattle, weights, treatments, pens and feeds, but can't see money or prices, or delete entries.
       Anyone you add here must also be added to the Cloudflare Access policy for farm.bakahan.com.</p>
       <ul class="list">${members.map((m) => `<li class="row" data-m="${esc(m.email)}"><span class="main"><span class="title">${esc(m.name || m.email)}</span>
-        <div class="sub">${esc(m.email)}</div></span><span class="right"><span class="tag ${m.active ? "" : "archived"}">${m.active ? cap(m.role) : "Removed"}</span></span></li>`).join("")}</ul>
+        <div class="sub">${esc(m.email)}</div></span><span class="right"><span class="tag ${m.active ? "" : "archived"}">${m.active ? cap(m.role) + (m.fixed ? " · owner" : "") : "Removed"}</span></span></li>`).join("")}</ul>
       <div class="actions" style="margin-top:12px"><button class="btn small" id="addm">Add person</button></div></section>` : ""}
     <section class="card"><h2>Account</h2><p class="muted">Signed in as ${esc(S.me.email)} (${esc(cap(S.me.role))}).</p>
       <a class="btn ghost" href="/cdn-cgi/access/logout">Sign out</a></section>`;
@@ -497,7 +496,7 @@ async function more() {
   const memberFields = (m) => [
     { name: "name", label: "Name", value: m?.name },
     { name: "email", label: "Email", type: "email", required: true },
-    { name: "role", label: "Role", type: "select", options: [["caretaker", "Caretaker"], ["family", "Family"]], required: true },
+    { name: "role", label: "Role", type: "select", options: [["staff", "Staff"], ["admin", "Admin"]], required: true },
     { name: "active", label: "Access", type: "select", options: [[1, "Allowed"], [0, "Removed"]] },
   ];
   const saveMember = (d) => api("members", { method: "POST", body: { ...d, active: Number(d.active ?? 1) } });
@@ -509,13 +508,13 @@ async function more() {
     if (hid) edit("health", healthFields(), "Edit treatment", health.find((x) => String(x.id) === hid));
     const em = e.target.closest("[data-m]")?.dataset.m;
     const m = members?.find((x) => x.email === em);
-    if (m && m.role !== "owner") openForm({ title: "Edit person", fields: memberFields(m), values: m, onSave: saveMember });
+    if (m && !m.fixed) openForm({ title: "Edit person", fields: memberFields(m), values: m, onSave: saveMember });
   };
 }
 
 // ---------------------------------------------------------------- router
 const TABS = [
-  ["home", "Home"], ["cattle", "Cattle"], ["pens", "Pens"], ["feeds", "Feeds"], ["money", "Money", isFamily], ["more", "More"],
+  ["home", "Home"], ["cattle", "Cattle"], ["pens", "Pens"], ["feeds", "Feeds"], ["money", "Money", isAdmin], ["more", "More"],
 ];
 
 async function route() {
