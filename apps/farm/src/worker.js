@@ -1,0 +1,438 @@
+// Farm tracker — Cloudflare Worker + D1, behind Cloudflare Access.
+//
+// Security layers:
+//   1. Cloudflare Access (dashboard) gates farm.bakahan.com with email one-time codes.
+//   2. This Worker re-verifies the Access JWT on every request and fails closed.
+//   3. The signed-in email must be an active member (table `members`); the owner comes from
+//      the OWNER_EMAIL secret. Roles: owner > family > caretaker. Caretakers never receive
+//      money data or price/cost fields.
+//   4. Writes require a same-origin JSON request (CSRF), and every column is whitelisted.
+
+const ROLES = { caretaker: 1, family: 2, owner: 3 };
+
+// Column rules: t = text (max length), int, num, date, enum. `secret` columns are hidden
+// from caretakers on read and ignored from them on write.
+const T = (max = 200) => ({ type: "text", max });
+const DATE = { type: "date" };
+const INT = { type: "int" };
+const NUM = { type: "num" };
+const ENUM = (...values) => ({ type: "enum", values });
+
+const RESOURCES = {
+  pens: {
+    read: "caretaker", write: "caretaker", del: "family",
+    required: ["name"],
+    cols: { name: T(60), capacity: INT, feed: T(120), last_cleaned: DATE, notes: T(1000), archived: ENUM(0, 1) },
+  },
+  cattle: {
+    read: "caretaker", write: "caretaker", del: "family",
+    required: ["tag"],
+    cols: {
+      tag: T(40), tag_color: T(30), vid: T(60), breed: T(60),
+      sex: ENUM("bull", "steer", "heifer", "cow", "calf"),
+      birth_date: DATE, acquired_on: DATE, source: T(120),
+      buy_price: { ...NUM, secret: true },
+      pen_id: INT, status: ENUM("active", "sick", "sold", "dead"), exit_date: DATE,
+      sale_price: { ...NUM, secret: true },
+      notes: T(2000),
+    },
+  },
+  weights: {
+    read: "caretaker", write: "caretaker", del: "family",
+    required: ["cattle_id", "date", "kg"],
+    cols: { cattle_id: INT, date: DATE, kg: NUM, method: ENUM("scale", "tape", "estimate") },
+  },
+  health: {
+    read: "caretaker", write: "caretaker", del: "family",
+    required: ["date", "kind"],
+    cols: {
+      cattle_id: INT, pen_id: INT, date: DATE,
+      kind: ENUM("deworm", "vitamins", "vaccine", "treatment", "check", "other"),
+      product: T(120), dose: T(60), notes: T(1000),
+    },
+  },
+  feeds: {
+    read: "caretaker", write: "caretaker", del: "family",
+    required: ["name"],
+    cols: {
+      name: T(80), category: ENUM("concentrate", "forage", "silage", "mineral", "medicine", "other"),
+      unit: T(20), reorder_at: NUM, supplier: T(120), cost_per_unit: { ...NUM, secret: true },
+      location: T(80), stored_on: DATE, expires_on: DATE, quality: T(60), notes: T(1000), archived: ENUM(0, 1),
+    },
+  },
+  stock_moves: {
+    read: "caretaker", write: "caretaker", del: "family",
+    required: ["feed_id", "date", "qty"],
+    cols: { feed_id: INT, date: DATE, qty: NUM, pen_id: INT, notes: T(300) },
+  },
+  money: {
+    read: "family", write: "family", del: "family",
+    required: ["date", "description", "category"],
+    cols: {
+      date: DATE, description: T(200), category: T(40), amount_in: NUM, amount_out: NUM,
+      via: ENUM("cash", "bank", "gcash", "other"), notes: T(1000),
+    },
+  },
+};
+
+export default {
+  async fetch(request, env) {
+    let res;
+    try {
+      const auth = await authenticate(request, env);
+      if (!auth.ok) {
+        res = json({ error: "unauthorised", detail: auth.reason }, 401);
+      } else {
+        const url = new URL(request.url);
+        if (url.pathname.startsWith("/api/")) {
+          const member = await memberFor(env, auth.email);
+          if (!member) res = json({ error: "not_a_member", email: auth.email }, 403);
+          else if (request.method !== "GET" && !sameOrigin(request, url)) res = json({ error: "bad_origin" }, 403);
+          else res = await api(request, env, url, member);
+        } else {
+          res = await env.ASSETS.fetch(request);
+        }
+      }
+    } catch (err) {
+      if (err instanceof HttpError) res = json({ error: err.message }, err.status);
+      else { console.error(err); res = json({ error: "server_error" }, 500); }
+    }
+    return withSecurityHeaders(res);
+  },
+};
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const can = (member, level) => ROLES[member.role] >= ROLES[level];
+
+// ---------------------------------------------------------------- API
+async function api(request, env, url, me) {
+  const parts = url.pathname.split("/").filter(Boolean).slice(1); // after "api"
+  const m = request.method;
+  const db = env.DB;
+
+  if (parts[0] === "me" && m === "GET") return json(me);
+
+  if (parts[0] === "summary" && m === "GET") return json(await summary(db, me));
+
+  if (parts[0] === "members") {
+    if (!can(me, "owner")) throw new HttpError(403, "forbidden");
+    if (m === "GET") {
+      const { results } = await db.prepare("SELECT email, name, role, active, created_at FROM members ORDER BY role DESC, name").all();
+      return json(results);
+    }
+    if (m === "POST") {
+      const b = await body(request);
+      const email = String(b.email || "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) throw new HttpError(400, "bad_email");
+      const role = b.role;
+      if (role !== "family" && role !== "caretaker") throw new HttpError(400, "bad_role");
+      if (email === ownerEmail(env)) throw new HttpError(400, "owner_is_fixed");
+      const name = String(b.name || "").trim().slice(0, 60);
+      const active = b.active === 0 ? 0 : 1;
+      await db.prepare(
+        `INSERT INTO members (email, name, role, active) VALUES (?, ?, ?, ?)
+         ON CONFLICT(email) DO UPDATE SET name = excluded.name, role = excluded.role, active = excluded.active`
+      ).bind(email, name, role, active).run();
+      return json({ ok: true });
+    }
+    throw new HttpError(405, "method_not_allowed");
+  }
+
+  if (parts[0] === "cattle" && parts[1] && m === "GET") return json(await cattleDetail(db, me, toId(parts[1])));
+
+  const res = RESOURCES[parts[0]];
+  if (!res) throw new HttpError(404, "not_found");
+  const table = parts[0];
+  const id = parts[1] ? toId(parts[1]) : null;
+
+  if (m === "GET" && !id) {
+    if (!can(me, res.read)) throw new HttpError(403, "forbidden");
+    return json(await list(db, me, table, url));
+  }
+  if (m === "POST" && !id) {
+    if (!can(me, res.write)) throw new HttpError(403, "forbidden");
+    const row = clean(res, await body(request), me, true);
+    const cols = Object.keys(row);
+    const r = await db.prepare(
+      `INSERT INTO ${table} (${cols.join(", ")}, created_by) VALUES (${cols.map(() => "?").join(", ")}, ?)`
+    ).bind(...cols.map((c) => row[c]), me.email).run();
+    return json({ id: r.meta.last_row_id }, 201);
+  }
+  if (m === "PUT" && id) {
+    if (!can(me, res.write)) throw new HttpError(403, "forbidden");
+    const row = clean(res, await body(request), me, false);
+    const cols = Object.keys(row);
+    if (!cols.length) throw new HttpError(400, "nothing_to_update");
+    const r = await db.prepare(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`)
+      .bind(...cols.map((c) => row[c]), id).run();
+    if (!r.meta.changes) throw new HttpError(404, "not_found");
+    return json({ ok: true });
+  }
+  if (m === "DELETE" && id) {
+    if (!can(me, res.del)) throw new HttpError(403, "forbidden");
+    if (table === "cattle") {
+      await db.batch([
+        db.prepare("DELETE FROM weights WHERE cattle_id = ?").bind(id),
+        db.prepare("DELETE FROM health WHERE cattle_id = ?").bind(id),
+        db.prepare("DELETE FROM cattle WHERE id = ?").bind(id),
+      ]);
+    } else if (table === "feeds") {
+      await db.batch([
+        db.prepare("DELETE FROM stock_moves WHERE feed_id = ?").bind(id),
+        db.prepare("DELETE FROM feeds WHERE id = ?").bind(id),
+      ]);
+    } else if (table === "pens") {
+      const used = await db.prepare("SELECT count(*) n FROM cattle WHERE pen_id = ? AND status IN ('active','sick')").bind(id).first();
+      if (used.n) throw new HttpError(409, "pen_not_empty");
+      await db.batch([
+        db.prepare("UPDATE cattle SET pen_id = NULL WHERE pen_id = ?").bind(id),
+        db.prepare("UPDATE health SET pen_id = NULL WHERE pen_id = ?").bind(id),
+        db.prepare("UPDATE stock_moves SET pen_id = NULL WHERE pen_id = ?").bind(id),
+        db.prepare("DELETE FROM pens WHERE id = ?").bind(id),
+      ]);
+    } else {
+      await db.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(id).run();
+    }
+    return json({ ok: true });
+  }
+  throw new HttpError(405, "method_not_allowed");
+}
+
+async function list(db, me, table, url) {
+  const q = url.searchParams;
+  let rows;
+  if (table === "cattle") {
+    ({ results: rows } = await db.prepare(
+      `SELECT c.*, p.name AS pen_name,
+         (SELECT kg FROM weights w WHERE w.cattle_id = c.id ORDER BY date DESC, id DESC LIMIT 1) AS last_kg,
+         (SELECT date FROM weights w WHERE w.cattle_id = c.id ORDER BY date DESC, id DESC LIMIT 1) AS last_weighed,
+         (SELECT kg FROM weights w WHERE w.cattle_id = c.id ORDER BY date ASC, id ASC LIMIT 1) AS first_kg,
+         (SELECT date FROM weights w WHERE w.cattle_id = c.id ORDER BY date ASC, id ASC LIMIT 1) AS first_weighed
+       FROM cattle c LEFT JOIN pens p ON p.id = c.pen_id
+       ORDER BY CASE c.status WHEN 'sick' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, c.tag COLLATE NOCASE`
+    ).all());
+  } else if (table === "pens") {
+    ({ results: rows } = await db.prepare(
+      `SELECT p.*, (SELECT count(*) FROM cattle c WHERE c.pen_id = p.id AND c.status IN ('active','sick')) AS head
+       FROM pens p ORDER BY p.archived, p.name COLLATE NOCASE`
+    ).all());
+  } else if (table === "feeds") {
+    ({ results: rows } = await db.prepare(
+      `SELECT f.*, COALESCE((SELECT sum(qty) FROM stock_moves s WHERE s.feed_id = f.id), 0) AS on_hand,
+         (SELECT max(date) FROM stock_moves s WHERE s.feed_id = f.id AND qty > 0) AS last_received
+       FROM feeds f ORDER BY f.archived, f.category, f.name COLLATE NOCASE`
+    ).all());
+  } else if (table === "stock_moves") {
+    const feed = q.get("feed_id");
+    const sql = `SELECT s.*, f.name AS feed_name, f.unit, p.name AS pen_name FROM stock_moves s
+      JOIN feeds f ON f.id = s.feed_id LEFT JOIN pens p ON p.id = s.pen_id
+      ${feed ? "WHERE s.feed_id = ?" : ""} ORDER BY s.date DESC, s.id DESC LIMIT 300`;
+    ({ results: rows } = await (feed ? db.prepare(sql).bind(toId(feed)) : db.prepare(sql)).all());
+  } else if (table === "health") {
+    ({ results: rows } = await db.prepare(
+      `SELECT h.*, c.tag, p.name AS pen_name FROM health h LEFT JOIN cattle c ON c.id = h.cattle_id
+       LEFT JOIN pens p ON p.id = h.pen_id ORDER BY h.date DESC, h.id DESC LIMIT 300`
+    ).all());
+  } else if (table === "weights") {
+    ({ results: rows } = await db.prepare(
+      `SELECT w.*, c.tag FROM weights w JOIN cattle c ON c.id = w.cattle_id ORDER BY w.date DESC, w.id DESC LIMIT 300`
+    ).all());
+  } else if (table === "money") {
+    const month = q.get("month"); // YYYY-MM
+    const sql = `SELECT * FROM money ${month && /^\d{4}-\d{2}$/.test(month) ? "WHERE substr(date,1,7) = ?" : ""}
+      ORDER BY date DESC, id DESC LIMIT 1000`;
+    ({ results: rows } = await (month && /^\d{4}-\d{2}$/.test(month) ? db.prepare(sql).bind(month) : db.prepare(sql)).all());
+  }
+  return rows.map((r) => redact(RESOURCES[table], r, me));
+}
+
+async function cattleDetail(db, me, id) {
+  const animal = await db.prepare("SELECT c.*, p.name AS pen_name FROM cattle c LEFT JOIN pens p ON p.id = c.pen_id WHERE c.id = ?").bind(id).first();
+  if (!animal) throw new HttpError(404, "not_found");
+  const [w, h] = await db.batch([
+    db.prepare("SELECT * FROM weights WHERE cattle_id = ? ORDER BY date DESC, id DESC").bind(id),
+    db.prepare("SELECT * FROM health WHERE cattle_id = ? OR (cattle_id IS NULL AND pen_id = ?) ORDER BY date DESC, id DESC").bind(id, animal.pen_id),
+  ]);
+  return { animal: redact(RESOURCES.cattle, animal, me), weights: w.results, health: h.results };
+}
+
+async function summary(db, me) {
+  const stmts = [
+    db.prepare("SELECT status, count(*) n FROM cattle GROUP BY status"),
+    db.prepare(`SELECT f.id, f.name, f.unit, f.reorder_at, COALESCE(sum(s.qty),0) on_hand FROM feeds f
+      LEFT JOIN stock_moves s ON s.feed_id = f.id WHERE f.archived = 0 GROUP BY f.id
+      HAVING f.reorder_at IS NOT NULL AND on_hand <= f.reorder_at`),
+    db.prepare(`SELECT c.id, c.tag, (SELECT max(date) FROM weights w WHERE w.cattle_id = c.id) last_weighed
+      FROM cattle c WHERE c.status IN ('active','sick') AND
+      COALESCE((SELECT max(date) FROM weights w WHERE w.cattle_id = c.id), '0000') < date('now','+8 hours','-30 days')
+      ORDER BY last_weighed LIMIT 50`),
+    db.prepare("SELECT id, name, expires_on FROM feeds WHERE archived = 0 AND expires_on IS NOT NULL AND expires_on <= date('now','+8 hours','+14 days') ORDER BY expires_on"),
+    db.prepare(`SELECT 'weight' kind, w.date, c.tag || ' · ' || printf('%g', w.kg) || ' kg' AS text, w.created_by FROM weights w JOIN cattle c ON c.id = w.cattle_id
+      UNION ALL SELECT 'health', h.date, h.kind || COALESCE(' · ' || h.product, '') || COALESCE(' · ' || c.tag, ''), h.created_by FROM health h LEFT JOIN cattle c ON c.id = h.cattle_id
+      UNION ALL SELECT 'stock', s.date, f.name || ' ' || (CASE WHEN s.qty > 0 THEN '+' ELSE '' END) || printf('%g', s.qty) || ' ' || f.unit, s.created_by FROM stock_moves s JOIN feeds f ON f.id = s.feed_id
+      ORDER BY 2 DESC LIMIT 15`),
+  ];
+  if (can(me, "family")) {
+    stmts.push(db.prepare(`SELECT substr(date,1,7) month, sum(amount_in) money_in, sum(amount_out) money_out
+      FROM money GROUP BY month ORDER BY month DESC LIMIT 6`));
+  }
+  const [status, lowStock, dueWeigh, expiring, recent, money] = await db.batch(stmts);
+  const counts = Object.fromEntries(status.results.map((r) => [r.status, r.n]));
+  return {
+    head: (counts.active || 0) + (counts.sick || 0), counts,
+    lowStock: lowStock.results, dueWeigh: dueWeigh.results, expiring: expiring.results,
+    recent: recent.results, money: money ? money.results : null,
+  };
+}
+
+// ---------------------------------------------------------------- validation
+function clean(res, input, me, creating) {
+  if (!input || typeof input !== "object") throw new HttpError(400, "bad_body");
+  const out = {};
+  for (const [col, rule] of Object.entries(res.cols)) {
+    if (!(col in input)) continue;
+    if (rule.secret && !can(me, "family")) continue;
+    out[col] = coerce(col, rule, input[col]);
+  }
+  for (const col of res.required) {
+    const missing = out[col] == null || out[col] === "";
+    if (missing && (creating || col in out)) throw new HttpError(400, `missing_${col}`);
+  }
+  return out;
+}
+
+function coerce(col, rule, v) {
+  if (v === null || v === undefined || v === "") return null;
+  switch (rule.type) {
+    case "text": { const s = String(v).trim(); if (s.length > rule.max) throw new HttpError(400, `too_long_${col}`); return s || null; }
+    case "int": { const n = Number(v); if (!Number.isSafeInteger(n)) throw new HttpError(400, `bad_${col}`); return n; }
+    case "num": { const n = Number(v); if (!Number.isFinite(n) || Math.abs(n) > 1e10) throw new HttpError(400, `bad_${col}`); return Math.round(n * 100) / 100; }
+    case "date": { const s = String(v); if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || isNaN(Date.parse(s))) throw new HttpError(400, `bad_${col}`); return s; }
+    case "enum": { const hit = rule.values.find((x) => String(x) === String(v)); if (hit === undefined) throw new HttpError(400, `bad_${col}`); return hit; }
+  }
+  throw new HttpError(400, `bad_${col}`);
+}
+
+function redact(res, row, me) {
+  if (can(me, "family") || !row) return row;
+  const out = { ...row };
+  for (const [col, rule] of Object.entries(res.cols)) if (rule.secret) delete out[col];
+  return out;
+}
+
+function toId(s) {
+  const n = Number(s);
+  if (!Number.isSafeInteger(n) || n < 1) throw new HttpError(400, "bad_id");
+  return n;
+}
+
+async function body(request) {
+  if (!(request.headers.get("Content-Type") || "").startsWith("application/json")) throw new HttpError(415, "json_only");
+  const text = await request.text();
+  if (text.length > 20000) throw new HttpError(413, "too_large");
+  try { return JSON.parse(text); } catch { throw new HttpError(400, "bad_json"); }
+}
+
+function sameOrigin(request, url) {
+  const origin = request.headers.get("Origin");
+  return origin === url.origin;
+}
+
+// ---------------------------------------------------------------- members
+const ownerEmail = (env) => String(env.OWNER_EMAIL || "").trim().toLowerCase();
+
+async function memberFor(env, email) {
+  if (!email) return null;
+  const owner = ownerEmail(env);
+  if (owner && email === owner) {
+    await env.DB.prepare("INSERT OR IGNORE INTO members (email, name, role) VALUES (?, '', 'owner')").bind(email).run();
+    return { email, role: "owner", name: (await env.DB.prepare("SELECT name FROM members WHERE email = ?").bind(email).first())?.name || "" };
+  }
+  const row = await env.DB.prepare("SELECT email, name, role FROM members WHERE email = ? AND active = 1 AND role != 'owner'").bind(email).first();
+  return row || null;
+}
+
+// ---------------------------------------------------------------- Auth (Cloudflare Access JWT)
+let jwksCache = { at: 0, keys: null };
+
+async function authenticate(request, env) {
+  if (env.DEV_ALLOW_NO_ACCESS === "1") {
+    // Only for `wrangler dev` on this machine. Never set in production.
+    const ip = request.headers.get("cf-connecting-ip") || "";
+    const local = ip === "127.0.0.1" || ip === "::1" || ip === "";
+    if (local && new URL(request.url).protocol === "http:") {
+      return { ok: true, email: (request.headers.get("x-dev-email") || env.DEV_EMAIL || "").toLowerCase() };
+    }
+    return { ok: false, reason: "dev bypass only works on localhost" };
+  }
+  const team = String(env.ACCESS_TEAM_DOMAIN || "").replace(/^https?:\/\//, "").replace(/\/$/, "");
+  const aud = env.ACCESS_AUD || "";
+  if (!team || !aud) return { ok: false, reason: "Access not configured" };
+
+  const token = request.headers.get("Cf-Access-Jwt-Assertion") || cookie(request, "CF_Authorization");
+  if (!token) return { ok: false, reason: "missing Access token" };
+  const parts = token.split(".");
+  if (parts.length !== 3) return { ok: false, reason: "malformed token" };
+  let header, payload;
+  try { header = JSON.parse(b64urlText(parts[0])); payload = JSON.parse(b64urlText(parts[1])); }
+  catch { return { ok: false, reason: "malformed token" }; }
+
+  const keys = await getKeys(team);
+  const jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk || header.alg !== "RS256") return { ok: false, reason: "unknown signing key" };
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64urlBytes(parts[2]),
+    new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
+  if (!valid) return { ok: false, reason: "bad signature" };
+
+  const now = Math.floor(Date.now() / 1000);
+  const auds = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  if (!auds.includes(aud)) return { ok: false, reason: "wrong audience" };
+  if (payload.iss !== `https://${team}`) return { ok: false, reason: "wrong issuer" };
+  if (!payload.exp || payload.exp < now) return { ok: false, reason: "expired" };
+  const email = String(payload.email || "").toLowerCase();
+  if (!email) return { ok: false, reason: "no email" };
+  return { ok: true, email };
+}
+
+async function getKeys(team) {
+  if (jwksCache.keys && Date.now() - jwksCache.at < 3600_000) return jwksCache.keys;
+  const r = await fetch(`https://${team}/cdn-cgi/access/certs`);
+  const d = await r.json();
+  jwksCache = { at: Date.now(), keys: d.keys || [] };
+  return jwksCache.keys;
+}
+
+function cookie(request, name) {
+  const c = request.headers.get("Cookie") || "";
+  const m = c.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
+  return m ? m[1] : null;
+}
+function b64urlBytes(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+}
+function b64urlText(s) { return new TextDecoder().decode(b64urlBytes(s)); }
+
+// ---------------------------------------------------------------- helpers
+function json(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
+function withSecurityHeaders(res) {
+  const h = new Headers(res.headers);
+  h.set("Content-Security-Policy",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; " +
+    "font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+  h.set("X-Content-Type-Options", "nosniff");
+  h.set("X-Frame-Options", "DENY");
+  h.set("Referrer-Policy", "no-referrer");
+  h.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  h.set("Strict-Transport-Security", "max-age=31536000");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+}

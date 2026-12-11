@@ -1,0 +1,534 @@
+// Bakahan Farm tracker — plain JS, no build step.
+// All text that comes from the database goes through esc() or textContent.
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const view = $("#view");
+const S = { me: null, pens: [], feeds: [], cattle: [] };
+
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());
+const peso = (n) => n == null ? "" : new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", maximumFractionDigits: 0 }).format(n);
+const num = (n, d = 0) => n == null ? "" : Number(n).toLocaleString("en-PH", { maximumFractionDigits: d });
+const fmtDate = (s) => s ? new Date(s + "T00:00:00").toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric" }) : "";
+const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+const isFamily = () => S.me && (S.me.role === "family" || S.me.role === "owner");
+const isOwner = () => S.me && S.me.role === "owner";
+const cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : "";
+
+const ERRORS = {
+  pen_not_empty: "Move the cattle out of this pen first.",
+  not_a_member: "Your email is not on the farm list yet. Ask the owner to add you.",
+  forbidden: "You don't have access to that.",
+};
+
+async function api(path, opts = {}) {
+  const init = { method: opts.method || "GET", headers: {}, credentials: "same-origin" };
+  if (opts.body !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(opts.body); }
+  let r;
+  try { r = await fetch("/api/" + path, init); }
+  catch { throw new Error("Can't reach the farm app. Check your signal, or reload the page to sign in again."); }
+  if (r.status === 401 || r.redirected || (r.headers.get("content-type") || "").includes("text/html")) {
+    location.reload(); // Access session ended: reload to go through the sign-in page again
+    throw new Error("Signing in again…");
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const code = data.error || "error";
+    throw new Error(ERRORS[code] || (code.startsWith("missing_") ? `Please fill in ${code.slice(8).replace(/_/g, " ")}.` : code.startsWith("bad_") ? `Check ${code.slice(4).replace(/_/g, " ")}.` : "Something went wrong. Try again."));
+  }
+  return data;
+}
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+// ---------------------------------------------------------------- forms
+const SEX = [["", "—"], ["bull", "Bull"], ["steer", "Steer"], ["heifer", "Heifer"], ["cow", "Cow"], ["calf", "Calf"]];
+const STATUS = [["active", "Active"], ["sick", "Sick"], ["sold", "Sold"], ["dead", "Dead"]];
+const KIND = [["deworm", "Deworming"], ["vitamins", "Vitamins"], ["vaccine", "Vaccine"], ["treatment", "Treatment"], ["check", "Check-up"], ["other", "Other"]];
+const FEEDCAT = [["concentrate", "Concentrate"], ["forage", "Forage / grass"], ["silage", "Silage"], ["mineral", "Mineral / salt"], ["medicine", "Medicine"], ["other", "Other"]];
+const VIA = [["cash", "Cash"], ["bank", "Bank"], ["gcash", "GCash"], ["other", "Other"]];
+const MONEYCAT = ["Cattle purchase", "Cattle sale", "Feeds", "Medicine", "Labor", "Construction", "Equipment", "Transport", "Utilities", "Other"];
+
+const penOpts = () => [["", "—"], ...S.pens.filter((p) => !p.archived).map((p) => [p.id, p.name])];
+const cattleOpts = (blank = "—") => [["", blank], ...S.cattle.filter((c) => c.status === "active" || c.status === "sick").map((c) => [c.id, c.tag + (c.vid ? ` · ${c.vid}` : "")])];
+const feedOpts = () => S.feeds.filter((f) => !f.archived).map((f) => [f.id, `${f.name} (${f.unit})`]);
+
+function fieldHtml(f, v) {
+  const id = "f_" + f.name;
+  const val = v ?? f.value ?? "";
+  const req = f.required ? "required" : "";
+  let input;
+  if (f.type === "select") {
+    input = `<select id="${id}" name="${f.name}" ${req}>${f.options.map(([ov, ol]) =>
+      `<option value="${esc(ov)}" ${String(ov) === String(val) ? "selected" : ""}>${esc(ol)}</option>`).join("")}</select>`;
+  } else if (f.type === "textarea") {
+    input = `<textarea id="${id}" name="${f.name}" ${req}>${esc(val)}</textarea>`;
+  } else {
+    const extra = f.type === "number" ? `inputmode="decimal" step="${f.step || "any"}"` : "";
+    const list = f.list ? `list="${id}_list"` : "";
+    input = `<input id="${id}" name="${f.name}" type="${f.type || "text"}" value="${esc(val)}" ${extra} ${list} ${req}>` +
+      (f.list ? `<datalist id="${id}_list">${f.list.map((o) => `<option value="${esc(o)}">`).join("")}</datalist>` : "");
+  }
+  return `<label class="f"><span>${esc(f.label)}${f.required ? " *" : ""}</span>${input}</label>`;
+}
+
+function openForm({ title, fields, values = {}, onSave, onDelete }) {
+  const dlg = $("#dlg");
+  $("#dlgTitle").textContent = title;
+  const rows = [];
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    if (f.half && fields[i + 1]?.half) { rows.push(`<div class="two">${fieldHtml(f, values[f.name])}${fieldHtml(fields[i + 1], values[fields[i + 1].name])}</div>`); i++; }
+    else rows.push(fieldHtml(f, values[f.name]));
+  }
+  $("#dlgBody").innerHTML = rows.join("");
+  $("#dlgErr").textContent = "";
+  const del = $("#dlgDelete");
+  del.hidden = !onDelete;
+  del.onclick = async () => {
+    if (!confirm("Delete this? It can't be undone.")) return;
+    try { await onDelete(); dlg.close(); route(); } catch (e) { $("#dlgErr").textContent = e.message; }
+  };
+  $("#dlgCancel").onclick = () => dlg.close();
+  $("#dlgForm").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const data = {};
+    for (const f of fields) {
+      const el = $("#f_" + f.name);
+      let v = el.value.trim();
+      if (f.type === "number") v = v === "" ? null : Number(v.replace(/,/g, ""));
+      else if (v === "") v = null;
+      data[f.name] = v;
+    }
+    const btn = $("#dlgSave"); btn.disabled = true;
+    try { await onSave(data); dlg.close(); toast("Saved"); route(); }
+    catch (e) { $("#dlgErr").textContent = e.message; }
+    finally { btn.disabled = false; }
+  };
+  dlg.showModal();
+  const first = $("#dlgBody input, #dlgBody select, #dlgBody textarea");
+  if (first && matchMedia("(pointer: fine)").matches) first.focus();
+}
+
+// ---------------------------------------------------------------- form definitions
+function cattleFields() {
+  const f = [
+    { name: "tag", label: "Ear tag / ID", required: true, half: true },
+    { name: "tag_color", label: "Tag colour", half: true, list: ["Yellow", "Green", "Blue", "Red", "White", "Orange"] },
+    { name: "vid", label: "Name or marking", half: true },
+    { name: "breed", label: "Breed", half: true, list: ["Brahman", "Brahman cross", "Native", "Native cross", "Angus cross", "Simmental cross"] },
+    { name: "sex", label: "Sex", type: "select", options: SEX, half: true },
+    { name: "pen_id", label: "Pen", type: "select", options: penOpts(), half: true },
+    { name: "birth_date", label: "Birth date (if known)", type: "date", half: true },
+    { name: "acquired_on", label: "Date arrived", type: "date", half: true, value: today() },
+    { name: "source", label: "Bought from" },
+  ];
+  if (isFamily()) f.push({ name: "buy_price", label: "Buying price (₱)", type: "number" });
+  f.push({ name: "status", label: "Status", type: "select", options: STATUS, half: true },
+    { name: "exit_date", label: "Date sold / died", type: "date", half: true });
+  if (isFamily()) f.push({ name: "sale_price", label: "Selling price (₱)", type: "number" });
+  f.push({ name: "notes", label: "Notes", type: "textarea" });
+  return f;
+}
+
+const weightFields = (cattleId) => [
+  { name: "cattle_id", label: "Animal", type: "select", options: cattleOpts("Choose…"), required: true, value: cattleId },
+  { name: "date", label: "Date", type: "date", required: true, value: today(), half: true },
+  { name: "kg", label: "Weight (kg)", type: "number", required: true, half: true },
+  { name: "method", label: "How", type: "select", options: [["scale", "Scale"], ["tape", "Tape measure"], ["estimate", "Estimate"]] },
+];
+
+const healthFields = (cattleId, penId) => [
+  { name: "cattle_id", label: "Animal (leave blank for a whole pen)", type: "select", options: cattleOpts(), value: cattleId },
+  { name: "pen_id", label: "Pen", type: "select", options: penOpts(), value: penId },
+  { name: "date", label: "Date", type: "date", required: true, value: today(), half: true },
+  { name: "kind", label: "What", type: "select", options: KIND, required: true, half: true },
+  { name: "product", label: "Product", half: true },
+  { name: "dose", label: "Dose", half: true },
+  { name: "notes", label: "Notes", type: "textarea" },
+];
+
+const moveFields = (sign, feedId) => [
+  { name: "feed_id", label: "Feed", type: "select", options: feedOpts(), required: true, value: feedId },
+  { name: "date", label: "Date", type: "date", required: true, value: today(), half: true },
+  { name: "qty", label: sign > 0 ? "Quantity received" : "Quantity used", type: "number", required: true, half: true },
+  ...(sign < 0 ? [{ name: "pen_id", label: "Fed to pen", type: "select", options: penOpts() }] : []),
+  { name: "notes", label: "Notes" },
+];
+
+function feedFields() {
+  const f = [
+    { name: "name", label: "Name", required: true },
+    { name: "category", label: "Type", type: "select", options: FEEDCAT, half: true },
+    { name: "unit", label: "Unit", value: "kg", half: true, list: ["kg", "sack", "bale", "drum", "liter", "bottle", "piece"] },
+    { name: "reorder_at", label: "Warn me when stock is at or below", type: "number", half: true },
+    { name: "supplier", label: "Supplier", half: true },
+  ];
+  if (isFamily()) f.push({ name: "cost_per_unit", label: "Cost per unit (₱)", type: "number" });
+  f.push(
+    { name: "location", label: "Stored where", half: true },
+    { name: "quality", label: "Quality", half: true },
+    { name: "stored_on", label: "Ensiled / stored on", type: "date", half: true },
+    { name: "expires_on", label: "Use by", type: "date", half: true },
+    { name: "archived", label: "Show in lists", type: "select", options: [[0, "Yes"], [1, "No, archived"]] },
+    { name: "notes", label: "Notes", type: "textarea" },
+  );
+  return f;
+}
+
+const penFields = () => [
+  { name: "name", label: "Pen name", required: true, half: true },
+  { name: "capacity", label: "Capacity (head)", type: "number", step: 1, half: true },
+  { name: "feed", label: "Usual ration" },
+  { name: "last_cleaned", label: "Last cleaned", type: "date" },
+  { name: "archived", label: "In use", type: "select", options: [[0, "Yes"], [1, "No, archived"]] },
+  { name: "notes", label: "Notes", type: "textarea" },
+];
+
+const moneyFields = () => [
+  { name: "date", label: "Date", type: "date", required: true, value: today(), half: true },
+  { name: "via", label: "Paid via", type: "select", options: VIA, half: true },
+  { name: "description", label: "Description", required: true },
+  { name: "category", label: "Category", required: true, list: MONEYCAT },
+  { name: "amount_in", label: "Money in (₱)", type: "number", half: true },
+  { name: "amount_out", label: "Money out (₱)", type: "number", half: true },
+  { name: "notes", label: "Notes", type: "textarea" },
+];
+
+// Shortcuts used by several screens
+const add = (table, fields, title, values) => openForm({ title, fields, values, onSave: (d) => api(table, { method: "POST", body: d }) });
+const edit = (table, fields, title, row, canDelete = isFamily()) => openForm({
+  title, fields, values: row,
+  onSave: (d) => api(`${table}/${row.id}`, { method: "PUT", body: d }),
+  onDelete: canDelete ? () => api(`${table}/${row.id}`, { method: "DELETE" }) : null,
+});
+async function needLists(...names) {
+  await Promise.all(names.map(async (n) => { S[n] = await api(n); }));
+}
+const recordWeight = async (id) => { await needLists("cattle"); add("weights", weightFields(id), "Record weight"); };
+const recordHealth = async (id, pen) => { await needLists("cattle", "pens"); add("health", healthFields(id, pen), "Record treatment"); };
+const recordMove = async (sign, feedId) => {
+  await needLists("feeds", "pens");
+  if (!S.feeds.length) return toast("Add a feed first");
+  openForm({
+    title: sign > 0 ? "Feed received" : "Feed used", fields: moveFields(sign, feedId),
+    onSave: (d) => {
+      if (!d.qty) throw new Error("Enter a quantity.");
+      return api("stock_moves", { method: "POST", body: { ...d, qty: Math.abs(d.qty) * sign } });
+    },
+  });
+};
+
+// ---------------------------------------------------------------- screens
+async function home() {
+  const s = await api("summary");
+  const alerts = [];
+  for (const f of s.lowStock) alerts.push(`<li class="row" data-go="feeds/${f.id}"><span class="main"><span class="title">${esc(f.name)}</span><span class="sub"> is low: ${num(f.on_hand, 1)} ${esc(f.unit)} left</span></span><span class="tag low">Low stock</span></li>`);
+  for (const f of s.expiring) alerts.push(`<li class="row" data-go="feeds/${f.id}"><span class="main"><span class="title">${esc(f.name)}</span><span class="sub"> use by ${fmtDate(f.expires_on)}</span></span><span class="tag warn">Use soon</span></li>`);
+  if (s.counts.sick) alerts.push(`<li class="row" data-go="cattle?status=sick"><span class="main"><span class="title">${s.counts.sick} sick</span></span><span class="tag sick">Check</span></li>`);
+  if (s.dueWeigh.length) alerts.push(`<li class="row" data-go="cattle"><span class="main"><span class="title">${s.dueWeigh.length} not weighed in 30 days</span><span class="sub"> ${s.dueWeigh.slice(0, 6).map((c) => esc(c.tag)).join(", ")}${s.dueWeigh.length > 6 ? "…" : ""}</span></span><span class="tag warn">Weigh</span></li>`);
+
+  view.innerHTML = `
+    <div class="grid">
+      <div class="stat"><b>${s.head}</b><span>head on the farm</span></div>
+      <div class="stat"><b>${s.counts.sick || 0}</b><span>sick</span></div>
+      <div class="stat"><b>${s.counts.sold || 0}</b><span>sold</span></div>
+    </div>
+    <div class="actions">
+      <button class="btn" data-act="weigh">Record weight</button>
+      <button class="btn" data-act="health">Record treatment</button>
+      <button class="btn ghost" data-act="used">Feed used</button>
+      <button class="btn ghost" data-act="received">Feed received</button>
+    </div>
+    ${alerts.length ? `<section class="card"><h2>Needs attention</h2><ul class="list">${alerts.join("")}</ul></section>` : ""}
+    ${s.money ? `<section class="card"><h2>Money by month</h2>${s.money.length ? `<div class="scroll"><table><tr><th>Month</th><th class="num">In</th><th class="num">Out</th><th class="num">Net</th></tr>${s.money.map((m) =>
+      `<tr><td>${esc(m.month)}</td><td class="num in">${peso(m.money_in)}</td><td class="num out">${peso(m.money_out)}</td><td class="num">${peso(m.money_in - m.money_out)}</td></tr>`).join("")}</table></div>` : `<p class="muted">Nothing recorded yet.</p>`}</section>` : ""}
+    <section class="card"><h2>Latest entries</h2>${s.recent.length ? `<ul class="list">${s.recent.map((r) =>
+      `<li class="row" style="cursor:default"><span class="main"><span class="title">${esc(r.text)}</span><div class="sub">${fmtDate(r.date)} · ${esc(cap(r.kind))} · ${esc((r.created_by || "").split("@")[0])}</div></span></li>`).join("")}</ul>` : `<p class="muted">Nothing recorded yet. Start by adding your pens and cattle.</p>`}</section>`;
+  view.onclick = (e) => {
+    const a = e.target.closest("[data-act]")?.dataset.act;
+    if (a === "weigh") recordWeight();
+    if (a === "health") recordHealth();
+    if (a === "used") recordMove(-1);
+    if (a === "received") recordMove(1);
+    const go = e.target.closest("[data-go]")?.dataset.go;
+    if (go) location.hash = go;
+  };
+}
+
+function adg(c) {
+  if (!c.first_kg || !c.last_kg || c.first_weighed === c.last_weighed) return null;
+  const d = daysBetween(c.first_weighed, c.last_weighed);
+  return d > 0 ? (c.last_kg - c.first_kg) / d : null;
+}
+
+async function cattleList(params) {
+  await needLists("cattle", "pens");
+  const status = params.get("status") || "here";
+  view.innerHTML = `
+    <div class="head"><h1>Cattle</h1><button class="btn small" id="add">Add animal</button></div>
+    <div class="filters">
+      <input id="q" type="search" placeholder="Search tag, name, breed, pen">
+      <select id="st">
+        <option value="here">On the farm</option><option value="sick">Sick</option>
+        <option value="sold">Sold</option><option value="dead">Dead</option><option value="all">All</option>
+      </select>
+    </div>
+    <section class="card"><ul class="list" id="rows"></ul></section>`;
+  $("#st").value = status;
+  const draw = () => {
+    const q = $("#q").value.trim().toLowerCase();
+    const st = $("#st").value;
+    const rows = S.cattle.filter((c) =>
+      (st === "all" || (st === "here" ? c.status === "active" || c.status === "sick" : c.status === st)) &&
+      (!q || [c.tag, c.vid, c.breed, c.pen_name, c.tag_color].some((x) => (x || "").toLowerCase().includes(q))));
+    $("#rows").innerHTML = rows.length ? rows.map((c) => {
+      const g = adg(c);
+      return `<li class="row" data-id="${c.id}">
+        <span class="main"><span class="title">${esc(c.tag)}</span>${c.vid ? ` <span class="muted">${esc(c.vid)}</span>` : ""}
+          <div class="sub">${[c.tag_color, c.breed, cap(c.sex), c.pen_name].filter(Boolean).map(esc).join(" · ")}</div></span>
+        <span class="right">${c.last_kg ? `<b>${num(c.last_kg)} kg</b>` : `<span class="muted small">no weight</span>`}
+          <div class="sub">${g != null ? `${num(g, 2)} kg/day` : ""} ${c.status !== "active" ? `<span class="tag ${c.status}">${cap(c.status)}</span>` : ""}</div></span>
+      </li>`;
+    }).join("") : `<li class="empty">No cattle here yet.</li>`;
+  };
+  $("#q").oninput = draw;
+  $("#st").onchange = draw;
+  $("#rows").onclick = (e) => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) location.hash = "cattle/" + id; };
+  $("#add").onclick = () => add("cattle", cattleFields(), "Add animal");
+  draw();
+}
+
+async function cattleDetail(id) {
+  const [{ animal: c, weights, health }] = await Promise.all([api("cattle/" + id), needLists("pens")]);
+  const w = [...weights].reverse(); // oldest first for gains
+  const wRows = w.map((x, i) => {
+    const prev = w[i - 1];
+    const d = prev ? daysBetween(prev.date, x.date) : 0;
+    const gain = prev && d > 0 ? (x.kg - prev.kg) / d : null;
+    return { ...x, gain };
+  }).reverse();
+  const first = w[0], last = w[w.length - 1];
+  const days = first && last ? daysBetween(first.date, last.date) : 0;
+  const total = first && last && days > 0 ? (last.kg - first.kg) / days : null;
+  const onFarm = c.acquired_on ? daysBetween(c.acquired_on, c.exit_date || today()) : null;
+
+  view.innerHTML = `
+    <p><a href="#cattle">← Cattle</a></p>
+    <div class="head"><h1>${esc(c.tag)} ${c.vid ? `<span class="muted">${esc(c.vid)}</span>` : ""}</h1>
+      ${c.status !== "active" ? `<span class="tag ${c.status}">${cap(c.status)}</span>` : ""}</div>
+    <div class="actions">
+      <button class="btn" id="w">Record weight</button>
+      <button class="btn" id="h">Record treatment</button>
+      <button class="btn ghost" id="e">Edit details</button>
+    </div>
+    <div class="grid">
+      <div class="stat"><b>${last ? num(last.kg) + " kg" : "—"}</b><span>latest weight${last ? ", " + fmtDate(last.date) : ""}</span></div>
+      <div class="stat"><b>${total != null ? num(total, 2) : "—"}</b><span>kg/day since first weighing</span></div>
+      <div class="stat"><b>${onFarm ?? "—"}</b><span>days on the farm</span></div>
+    </div>
+    <section class="card"><dl class="kv">
+      ${[["Tag colour", c.tag_color], ["Breed", c.breed], ["Sex", cap(c.sex)], ["Pen", c.pen_name], ["Born", fmtDate(c.birth_date)],
+        ["Arrived", fmtDate(c.acquired_on)], ["Bought from", c.source], ["Buying price", peso(c.buy_price)],
+        ["Left the farm", fmtDate(c.exit_date)], ["Selling price", peso(c.sale_price)], ["Notes", c.notes]]
+        .filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("") || `<dt>No details yet</dt><dd></dd>`}
+    </dl></section>
+    <section class="card"><h2>Weights</h2>${wRows.length ? `<div class="scroll"><table>
+      <tr><th>Date</th><th class="num">kg</th><th class="num">kg/day</th><th>How</th><th></th></tr>
+      ${wRows.map((x) => `<tr><td>${fmtDate(x.date)}</td><td class="num">${num(x.kg, 1)}</td><td class="num">${x.gain != null ? num(x.gain, 2) : ""}</td><td>${esc(cap(x.method))}</td>
+        <td class="num">${isFamily() ? `<button class="btn ghost small" data-delw="${x.id}">Delete</button>` : ""}</td></tr>`).join("")}
+    </table></div>` : `<p class="muted">Not weighed yet.</p>`}</section>
+    <section class="card"><h2>Health</h2>${health.length ? `<ul class="list">${health.map((h) =>
+      `<li class="row" data-h="${h.id}"><span class="main"><span class="title">${esc(KIND.find(([k]) => k === h.kind)?.[1] || h.kind)}${h.product ? " · " + esc(h.product) : ""}</span>
+      <div class="sub">${fmtDate(h.date)}${h.dose ? " · " + esc(h.dose) : ""}${h.cattle_id ? "" : " · whole pen"}${h.notes ? " · " + esc(h.notes) : ""}</div></span></li>`).join("")}</ul>` : `<p class="muted">No treatments recorded.</p>`}</section>`;
+
+  $("#w").onclick = () => recordWeight(c.id);
+  $("#h").onclick = () => recordHealth(c.id, c.pen_id);
+  $("#e").onclick = () => edit("cattle", cattleFields(), "Edit " + c.tag, c);
+  view.onclick = async (e) => {
+    const dw = e.target.closest("[data-delw]")?.dataset.delw;
+    if (dw && confirm("Delete this weight?")) { await api("weights/" + dw, { method: "DELETE" }); route(); }
+    const hid = e.target.closest("[data-h]")?.dataset.h;
+    if (hid) { await needLists("cattle"); edit("health", healthFields(), "Edit treatment", health.find((x) => String(x.id) === hid)); }
+  };
+}
+
+async function pens() {
+  await needLists("pens");
+  view.innerHTML = `
+    <div class="head"><h1>Pens</h1><button class="btn small" id="add">Add pen</button></div>
+    <section class="card"><ul class="list">${S.pens.length ? S.pens.map((p) => `
+      <li class="row" data-id="${p.id}"><span class="main"><span class="title">${esc(p.name)}</span>
+        <div class="sub">${[p.feed, p.last_cleaned ? "cleaned " + fmtDate(p.last_cleaned) : "not cleaned yet"].filter(Boolean).map(esc).join(" · ")}</div></span>
+        <span class="right"><b>${p.head}${p.capacity ? " / " + p.capacity : ""}</b> head
+          <div>${p.archived ? `<span class="tag archived">Archived</span>` : `<button class="btn ghost small" data-clean="${p.id}">Cleaned today</button>`}</div></span></li>`).join("")
+      : `<li class="empty">No pens yet. Add your first pen.</li>`}</ul></section>`;
+  $("#add").onclick = () => add("pens", penFields(), "Add pen");
+  view.onclick = async (e) => {
+    const clean = e.target.closest("[data-clean]")?.dataset.clean;
+    if (clean) { e.stopPropagation(); await api("pens/" + clean, { method: "PUT", body: { last_cleaned: today() } }); toast("Marked as cleaned"); return route(); }
+    const id = e.target.closest("[data-id]")?.dataset.id;
+    if (id) edit("pens", penFields(), "Edit pen", S.pens.find((p) => String(p.id) === id));
+  };
+}
+
+async function feeds() {
+  await needLists("feeds");
+  view.innerHTML = `
+    <div class="head"><h1>Feeds and silage</h1><button class="btn small" id="add">Add feed</button></div>
+    <div class="actions">
+      <button class="btn" id="used">Feed used</button><button class="btn ghost" id="recv">Feed received</button>
+    </div>
+    <section class="card"><ul class="list">${S.feeds.length ? S.feeds.map((f) => {
+      const low = f.reorder_at != null && f.on_hand <= f.reorder_at;
+      return `<li class="row" data-id="${f.id}"><span class="main"><span class="title">${esc(f.name)}</span>
+        <div class="sub">${[FEEDCAT.find(([k]) => k === f.category)?.[1], f.supplier, f.expires_on ? "use by " + fmtDate(f.expires_on) : ""].filter(Boolean).map(esc).join(" · ")}</div></span>
+        <span class="right"><b>${num(f.on_hand, 1)}</b> ${esc(f.unit)}<div>${f.archived ? `<span class="tag archived">Archived</span>` : low ? `<span class="tag low">Low</span>` : ""}</div></span></li>`;
+    }).join("") : `<li class="empty">No feeds yet. Add what you keep in stock, like concentrate, rice bran, silage or minerals.</li>`}</ul></section>`;
+  $("#add").onclick = () => add("feeds", feedFields(), "Add feed");
+  $("#used").onclick = () => recordMove(-1);
+  $("#recv").onclick = () => recordMove(1);
+  view.onclick = (e) => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) location.hash = "feeds/" + id; };
+}
+
+async function feedDetail(id) {
+  await needLists("feeds");
+  const f = S.feeds.find((x) => String(x.id) === String(id));
+  if (!f) { view.innerHTML = `<p class="empty">Not found.</p>`; return; }
+  const moves = await api("stock_moves?feed_id=" + f.id);
+  view.innerHTML = `
+    <p><a href="#feeds">← Feeds</a></p>
+    <div class="head"><h1>${esc(f.name)}</h1></div>
+    <div class="grid">
+      <div class="stat"><b>${num(f.on_hand, 1)}</b><span>${esc(f.unit)} on hand</span></div>
+      ${f.cost_per_unit != null ? `<div class="stat"><b>${peso(f.cost_per_unit)}</b><span>per ${esc(f.unit)}</span></div>` : ""}
+    </div>
+    <div class="actions">
+      <button class="btn" id="used">Used</button><button class="btn ghost" id="recv">Received</button><button class="btn ghost" id="e">Edit details</button>
+    </div>
+    <section class="card"><h2>History</h2>${moves.length ? `<div class="scroll"><table>
+      <tr><th>Date</th><th class="num">Qty</th><th>Pen</th><th>Notes</th><th>By</th><th></th></tr>
+      ${moves.map((m) => `<tr><td>${fmtDate(m.date)}</td><td class="num ${m.qty > 0 ? "in" : "out"}">${m.qty > 0 ? "+" : ""}${num(m.qty, 1)}</td>
+        <td>${esc(m.pen_name)}</td><td>${esc(m.notes)}</td><td class="small muted">${esc((m.created_by || "").split("@")[0])}</td>
+        <td class="num">${isFamily() ? `<button class="btn ghost small" data-del="${m.id}">Delete</button>` : ""}</td></tr>`).join("")}
+    </table></div>` : `<p class="muted">No stock recorded yet. Use "Received" to enter what you have now.</p>`}</section>`;
+  $("#used").onclick = () => recordMove(-1, f.id);
+  $("#recv").onclick = () => recordMove(1, f.id);
+  $("#e").onclick = () => edit("feeds", feedFields(), "Edit " + f.name, f);
+  view.onclick = async (e) => {
+    const d = e.target.closest("[data-del]")?.dataset.del;
+    if (d && confirm("Delete this entry?")) { await api("stock_moves/" + d, { method: "DELETE" }); route(); }
+  };
+}
+
+async function money(params) {
+  if (!isFamily()) { view.innerHTML = `<p class="empty">Only the owner and family can see money.</p>`; return; }
+  const month = params.get("m") || today().slice(0, 7);
+  const rows = await api("money?month=" + month);
+  const tin = rows.reduce((a, r) => a + (r.amount_in || 0), 0);
+  const tout = rows.reduce((a, r) => a + (r.amount_out || 0), 0);
+  const byCat = {};
+  for (const r of rows) byCat[r.category] = (byCat[r.category] || 0) + (r.amount_out || 0);
+  view.innerHTML = `
+    <div class="head"><h1>Money</h1><button class="btn small" id="add">Add entry</button></div>
+    <div class="filters"><input type="month" id="m" value="${esc(month)}"></div>
+    <div class="grid">
+      <div class="stat"><b class="in">${peso(tin)}</b><span>money in</span></div>
+      <div class="stat"><b class="out">${peso(tout)}</b><span>money out</span></div>
+      <div class="stat"><b>${peso(tin - tout)}</b><span>net</span></div>
+    </div>
+    ${Object.keys(byCat).length ? `<section class="card"><h2>Spending by category</h2><table>${Object.entries(byCat).filter(([, v]) => v).sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${peso(v)}</td></tr>`).join("")}</table></section>` : ""}
+    <section class="card"><h2>Entries</h2>${rows.length ? `<ul class="list">${rows.map((r) => `
+      <li class="row" data-id="${r.id}"><span class="main"><span class="title">${esc(r.description)}</span>
+        <div class="sub">${fmtDate(r.date)} · ${esc(r.category)}${r.via ? " · " + esc(cap(r.via)) : ""}</div></span>
+        <span class="right">${r.amount_in ? `<b class="in">+${peso(r.amount_in)}</b>` : ""}${r.amount_out ? `<b class="out">−${peso(r.amount_out)}</b>` : ""}</span></li>`).join("")}</ul>`
+      : `<p class="muted">Nothing for this month.</p>`}</section>`;
+  $("#m").onchange = (e) => { location.hash = "money?m=" + e.target.value; };
+  $("#add").onclick = () => add("money", moneyFields(), "Add money entry");
+  view.onclick = (e) => {
+    const id = e.target.closest("[data-id]")?.dataset.id;
+    if (id) edit("money", moneyFields(), "Edit entry", rows.find((r) => String(r.id) === id));
+  };
+}
+
+async function more() {
+  const [health, members] = await Promise.all([api("health"), isOwner() ? api("members") : null]);
+  await needLists("cattle", "pens");
+  view.innerHTML = `
+    <h1>More</h1>
+    <section class="card"><h2>Treatments log</h2>
+      <div class="actions"><button class="btn small" id="h">Record treatment</button></div>
+      ${health.length ? `<div class="scroll"><table><tr><th>Date</th><th>What</th><th>Animal / pen</th><th>Product</th></tr>
+      ${health.slice(0, 100).map((h) => `<tr data-h="${h.id}" style="cursor:pointer"><td>${fmtDate(h.date)}</td><td>${esc(KIND.find(([k]) => k === h.kind)?.[1] || h.kind)}</td>
+        <td>${esc(h.tag || (h.pen_name ? "Pen " + h.pen_name : ""))}</td><td>${esc([h.product, h.dose].filter(Boolean).join(" · "))}</td></tr>`).join("")}</table></div>`
+      : `<p class="muted">No treatments yet.</p>`}</section>
+    ${members ? `<section class="card"><h2>People</h2>
+      <p class="small muted">Family see everything. Caretakers can record cattle, weights, treatments, pens and feeds, but can't see money or prices.
+      Anyone you add here must also be added to the Cloudflare Access policy for farm.bakahan.com.</p>
+      <ul class="list">${members.map((m) => `<li class="row" data-m="${esc(m.email)}"><span class="main"><span class="title">${esc(m.name || m.email)}</span>
+        <div class="sub">${esc(m.email)}</div></span><span class="right"><span class="tag ${m.active ? "" : "archived"}">${m.active ? cap(m.role) : "Removed"}</span></span></li>`).join("")}</ul>
+      <div class="actions" style="margin-top:12px"><button class="btn small" id="addm">Add person</button></div></section>` : ""}
+    <section class="card"><h2>Account</h2><p class="muted">Signed in as ${esc(S.me.email)} (${esc(cap(S.me.role))}).</p>
+      <a class="btn ghost" href="/cdn-cgi/access/logout">Sign out</a></section>`;
+  $("#h").onclick = () => recordHealth();
+  const memberFields = (m) => [
+    { name: "name", label: "Name", value: m?.name },
+    { name: "email", label: "Email", type: "email", required: true },
+    { name: "role", label: "Role", type: "select", options: [["caretaker", "Caretaker"], ["family", "Family"]], required: true },
+    { name: "active", label: "Access", type: "select", options: [[1, "Allowed"], [0, "Removed"]] },
+  ];
+  const saveMember = (d) => api("members", { method: "POST", body: { ...d, active: Number(d.active ?? 1) } });
+  if (members) {
+    $("#addm").onclick = () => openForm({ title: "Add person", fields: memberFields(), onSave: saveMember });
+  }
+  view.onclick = (e) => {
+    const hid = e.target.closest("[data-h]")?.dataset.h;
+    if (hid) edit("health", healthFields(), "Edit treatment", health.find((x) => String(x.id) === hid));
+    const em = e.target.closest("[data-m]")?.dataset.m;
+    const m = members?.find((x) => x.email === em);
+    if (m && m.role !== "owner") openForm({ title: "Edit person", fields: memberFields(m), values: m, onSave: saveMember });
+  };
+}
+
+// ---------------------------------------------------------------- router
+const TABS = [
+  ["home", "Home"], ["cattle", "Cattle"], ["pens", "Pens"], ["feeds", "Feeds"], ["money", "Money", isFamily], ["more", "More"],
+];
+
+async function route() {
+  const [path, qs] = (location.hash.slice(1) || "home").split("?");
+  const params = new URLSearchParams(qs || "");
+  const [section, id] = path.split("/");
+  $("#tabs").innerHTML = TABS.filter(([, , show]) => !show || show())
+    .map(([k, l]) => `<a href="#${k}" class="${k === section ? "on" : ""}">${l}</a>`).join("");
+  view.onclick = null;
+  try {
+    if (section === "cattle" && id) await cattleDetail(id);
+    else if (section === "cattle") await cattleList(params);
+    else if (section === "pens") await pens();
+    else if (section === "feeds" && id) await feedDetail(id);
+    else if (section === "feeds") await feeds();
+    else if (section === "money") await money(params);
+    else if (section === "more") await more();
+    else await home();
+  } catch (e) {
+    view.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+  }
+}
+
+async function start() {
+  try {
+    S.me = await api("me");
+  } catch (e) {
+    view.innerHTML = `<div class="card"><h1>Not allowed yet</h1><p>${esc(e.message)}</p><a class="btn ghost" href="/cdn-cgi/access/logout">Sign out</a></div>`;
+    return;
+  }
+  $("#who").textContent = (S.me.name || S.me.email.split("@")[0]) + " · " + cap(S.me.role);
+  window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
+  route();
+}
+start();

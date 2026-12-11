@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#1f4d2b">
+  <title>Bakahan Farm</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top">
+    <span class="brand">Bakahan Farm</span>
+    <span class="who" id="who"></span>
+  </header>
+  <main id="view" tabindex="-1"><p class="muted pad">Loading…</p></main>
+  <nav class="tabs" id="tabs"></nav>
+
+  <dialog id="dlg">
+    <form method="dialog" id="dlgForm">
+      <h2 id="dlgTitle"></h2>
+      <div id="dlgBody"></div>
+      <p class="err" id="dlgErr" role="alert"></p>
+      <div class="dlg-actions">
+        <button type="button" class="btn ghost" id="dlgDelete" hidden>Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" id="dlgCancel">Cancel</button>
+        <button type="submit" class="btn" id="dlgSave">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

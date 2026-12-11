@@ -1,0 +1,27 @@
+{
+  // Bakahan Farm tracker: Worker + D1 behind Cloudflare Access at farm.bakahan.com.
+  // Deploy from this folder: npm run deploy (see README.md). Not part of the main site build.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "farm",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  // Only reachable through the custom domain, which Cloudflare Access protects.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "farm.bakahan.com", "custom_domain": true }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "farm", "database_id": "8de883d1-3b3a-44f5-8cb1-4be8da0256db", "migrations_dir": "migrations" }
+  ],
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "summer-hill-3c2a.cloudflareaccess.com",
+    // Audience tag of the "Bakahan Farm" Access application. Empty = nobody gets in.
+    "ACCESS_AUD": ""
+  },
+  // Secret (not in git): OWNER_EMAIL — set with `npx wrangler secret put OWNER_EMAIL`
+  "observability": { "enabled": true }
+}
