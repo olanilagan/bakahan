@@ -34,7 +34,8 @@ a { color: var(--green-600); }
   padding: 12px 16px; padding-top: calc(12px + env(safe-area-inset-top));
   background: var(--green-800); color: #fff;
 }
-.brand { font-weight: 700; letter-spacing: .01em; }
+.brand { font-weight: 700; letter-spacing: .01em; display: inline-flex; align-items: center; gap: 8px; }
+.brand img { border-radius: 6px; display: block; }
 .who { font-size: .85rem; opacity: .85; }
 
 main { max-width: 900px; margin: 0 auto; padding: 16px; outline: none; }
