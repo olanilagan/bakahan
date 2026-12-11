@@ -49,8 +49,9 @@ const SEX = [["", "—"], ["bull", "Bull"], ["steer", "Steer"], ["heifer", "Heif
 const STATUS = [["active", "Active"], ["sick", "Sick"], ["sold", "Sold"], ["dead", "Dead"]];
 const KIND = [["deworm", "Deworming"], ["vitamins", "Vitamins"], ["vaccine", "Vaccine"], ["treatment", "Treatment"], ["check", "Check-up"], ["other", "Other"]];
 const FEEDCAT = [["concentrate", "Concentrate"], ["forage", "Forage / grass"], ["silage", "Silage"], ["mineral", "Mineral / salt"], ["medicine", "Medicine"], ["other", "Other"]];
-const VIA = [["cash", "Cash"], ["bank", "Bank"], ["gcash", "GCash"], ["other", "Other"]];
-const MONEYCAT = ["Cattle purchase", "Cattle sale", "Feeds", "Medicine", "Labor", "Construction", "Equipment", "Transport", "Utilities", "Other"];
+const VIA = [["cash", "Cash"], ["bank", "BPI / bank"], ["gcash", "GCash"], ["other", "Others"]];
+const MONEYCAT = ["Capital", "Cattle purchase", "Cattle sale", "Feed", "Medicine", "Labor", "Infrastructure", "Equipment", "Transportation", "Land Lease", "Utilities", "Bank fees", "Other", "Uncategorised"];
+const VIANAME = { bank: "BPI / bank", cash: "Cash", gcash: "GCash", other: "Others" };
 
 const penOpts = () => [["", "—"], ...S.pens.filter((p) => !p.archived).map((p) => [p.id, p.name])];
 const cattleOpts = (blank = "—") => [["", blank], ...S.cattle.filter((c) => c.status === "active" || c.status === "sick").map((c) => [c.id, c.tag + (c.vid ? ` · ${c.vid}` : "")])];
@@ -427,13 +428,18 @@ async function feedDetail(id) {
 async function money(params) {
   if (!isFamily()) { view.innerHTML = `<p class="empty">Only the owner and family can see money.</p>`; return; }
   const month = params.get("m") || today().slice(0, 7);
-  const rows = await api("money?month=" + month);
-  const tin = rows.reduce((a, r) => a + (r.amount_in || 0), 0);
-  const tout = rows.reduce((a, r) => a + (r.amount_out || 0), 0);
+  const [rows, balances] = await Promise.all([api("money?month=" + month), api("money/balances")]);
+  const real = rows.filter((r) => r.category !== "Transfer"); // transfers move money, they aren't in or out
+  const tin = real.reduce((a, r) => a + (r.amount_in || 0), 0);
+  const tout = real.reduce((a, r) => a + (r.amount_out || 0), 0);
   const byCat = {};
-  for (const r of rows) byCat[r.category] = (byCat[r.category] || 0) + (r.amount_out || 0);
+  for (const r of real) byCat[r.category] = (byCat[r.category] || 0) + (r.amount_out || 0);
+  const total = balances.reduce((a, b) => a + b.balance, 0);
   view.innerHTML = `
-    <div class="head"><h1>Money</h1><button class="btn small" id="add">Add entry</button></div>
+    <div class="head"><h1>Money</h1><span><button class="btn ghost small" id="xfer">Transfer</button> <button class="btn small" id="add">Add entry</button></span></div>
+    <section class="card"><h2>Balances now</h2><table>${balances.map((b) =>
+      `<tr><td>${esc(VIANAME[b.via] || b.via)}</td><td class="num">${peso(b.balance)}</td></tr>`).join("")}
+      <tr><th>Total</th><th class="num">${peso(total)}</th></tr></table></section>
     <div class="filters"><input type="month" id="m" value="${esc(month)}"></div>
     <div class="grid">
       <div class="stat"><b class="in">${peso(tin)}</b><span>money in</span></div>
@@ -444,11 +450,24 @@ async function money(params) {
       .map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${peso(v)}</td></tr>`).join("")}</table></section>` : ""}
     <section class="card"><h2>Entries</h2>${rows.length ? `<ul class="list">${rows.map((r) => `
       <li class="row" data-id="${r.id}"><span class="main"><span class="title">${esc(r.description)}</span>
-        <div class="sub">${fmtDate(r.date)} · ${esc(r.category)}${r.via ? " · " + esc(cap(r.via)) : ""}</div></span>
-        <span class="right">${r.amount_in ? `<b class="in">+${peso(r.amount_in)}</b>` : ""}${r.amount_out ? `<b class="out">−${peso(r.amount_out)}</b>` : ""}</span></li>`).join("")}</ul>`
+        <div class="sub">${fmtDate(r.date)} · ${esc(r.category)}${r.via ? " · " + esc(VIANAME[r.via] || r.via) : ""}</div></span>
+        <span class="right">${r.category === "Transfer" ? `<span class="muted">${r.amount_in ? "+" + peso(r.amount_in) : "−" + peso(r.amount_out)}</span>` :
+          `${r.amount_in ? `<b class="in">+${peso(r.amount_in)}</b>` : ""}${r.amount_out ? `<b class="out">−${peso(r.amount_out)}</b>` : ""}`}</span></li>`).join("")}</ul>`
       : `<p class="muted">Nothing for this month.</p>`}</section>`;
   $("#m").onchange = (e) => { location.hash = "money?m=" + e.target.value; };
   $("#add").onclick = () => add("money", moneyFields(), "Add money entry");
+  $("#xfer").onclick = () => openForm({
+    title: "Transfer between accounts",
+    fields: [
+      { name: "date", label: "Date", type: "date", required: true, value: today() },
+      { name: "from", label: "From", type: "select", options: VIA, value: "bank", half: true },
+      { name: "to", label: "To", type: "select", options: VIA, value: "cash", half: true },
+      { name: "amount", label: "Amount received (₱)", type: "number", required: true, half: true },
+      { name: "fee", label: "Bank fee (₱)", type: "number", half: true },
+      { name: "notes", label: "Notes" },
+    ],
+    onSave: (d) => api("money/transfer", { method: "POST", body: d }),
+  });
   view.onclick = (e) => {
     const id = e.target.closest("[data-id]")?.dataset.id;
     if (id) edit("money", moneyFields(), "Edit entry", rows.find((r) => String(r.id) === id));

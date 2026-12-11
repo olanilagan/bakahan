@@ -142,6 +142,37 @@ async function api(request, env, url, me) {
 
   if (parts[0] === "cattle" && parts[1] && m === "GET") return json(await cattleDetail(db, me, toId(parts[1])));
 
+  if (parts[0] === "money" && parts[1] === "balances" && m === "GET") {
+    if (!can(me, "family")) throw new HttpError(403, "forbidden");
+    const { results } = await db.prepare(
+      "SELECT COALESCE(via, 'other') AS via, round(sum(amount_in) - sum(amount_out), 2) AS balance FROM money GROUP BY 1"
+    ).all();
+    return json(results);
+  }
+
+  // Move money between accounts (e.g. BPI to cash). Not income or spending; any bank fee is an expense.
+  if (parts[0] === "money" && parts[1] === "transfer" && m === "POST") {
+    if (!can(me, "family")) throw new HttpError(403, "forbidden");
+    const b = await body(request);
+    const via = RESOURCES.money.cols.via;
+    const date = coerce("date", DATE, b.date);
+    const from = coerce("from", via, b.from);
+    const to = coerce("to", via, b.to);
+    const amount = coerce("amount", NUM, b.amount);
+    const fee = coerce("fee", NUM, b.fee) || 0;
+    const notes = coerce("notes", T(300), b.notes);
+    if (!date || !from || !to || from === to || !(amount > 0) || fee < 0) throw new HttpError(400, "bad_transfer");
+    const ins = "INSERT INTO money (date, description, category, amount_in, amount_out, via, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+    const desc = `Transfer ${from} to ${to}`;
+    const stmts = [
+      db.prepare(ins).bind(date, desc, "Transfer", 0, amount, from, notes, me.email),
+      db.prepare(ins).bind(date, desc, "Transfer", amount, 0, to, notes, me.email),
+    ];
+    if (fee) stmts.push(db.prepare(ins).bind(date, "Transfer fee", "Bank fees", 0, fee, from, notes, me.email));
+    await db.batch(stmts);
+    return json({ ok: true }, 201);
+  }
+
   const res = RESOURCES[parts[0]];
   if (!res) throw new HttpError(404, "not_found");
   const table = parts[0];
@@ -276,7 +307,7 @@ async function summary(db, me) {
   ];
   if (can(me, "family")) {
     stmts.push(db.prepare(`SELECT substr(date,1,7) month, sum(amount_in) money_in, sum(amount_out) money_out
-      FROM money GROUP BY month ORDER BY month DESC LIMIT 6`));
+      FROM money WHERE category != 'Transfer' GROUP BY month ORDER BY month DESC LIMIT 6`));
   }
   const [status, lowStock, dueWeigh, expiring, recent, money] = await db.batch(stmts);
   const counts = Object.fromEntries(status.results.map((r) => [r.status, r.n]));

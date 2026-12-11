@@ -35,3 +35,8 @@ assets/incoming/**
 
 # Private personal app (deployed separately to olan.bakahan.com). Never commit to this public repo.
 money-olan-bakahan/
+
+# Private farm data. Never commit.
+*.xlsx
+*.xls
+*.csv
