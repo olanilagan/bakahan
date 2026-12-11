@@ -20,7 +20,7 @@
   "vars": {
     "ACCESS_TEAM_DOMAIN": "summer-hill-3c2a.cloudflareaccess.com",
     // Audience tag of the "Bakahan Farm" Access application. Empty = nobody gets in.
-    "ACCESS_AUD": ""
+    "ACCESS_AUD": "33394ecf4abb8b9fff4506dadfd258f1a808a0faaa8d97f2aad161dafecd216f"
   },
   // Secret (not in git): OWNER_EMAIL — set with `npx wrangler secret put OWNER_EMAIL`
   "observability": { "enabled": true }
