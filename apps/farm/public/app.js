@@ -237,15 +237,27 @@ const editHealth = (h) => openForm({
 // cameras store), then uploaded as a full-size copy and a small thumbnail.
 const photoUrl = (id, thumb) => `/api/photos/${id}${thumb ? "?size=thumb" : ""}`;
 
+// Decode with an <img> first: Safari handles large and HEIC iPhone photos this way, and applies
+// the camera's rotation. createImageBitmap is the fallback.
 async function decode(file) {
-  try { return await createImageBitmap(file, { imageOrientation: "from-image" }); }
-  catch { return await createImageBitmap(file); }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return { src: img, width: img.naturalWidth, height: img.naturalHeight };
+  } catch {
+    const bmp = await createImageBitmap(file);
+    return { src: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close?.() };
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
 }
 function encode(bmp, maxSide, quality) {
   const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
   const c = document.createElement("canvas");
   c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  c.getContext("2d").drawImage(bmp.src, 0, 0, c.width, c.height);
   return new Promise((ok, bad) => c.toBlob((b) => (b ? ok({ blob: b, w: c.width, h: c.height }) : bad(new Error("Couldn't read that photo."))), "image/jpeg", quality));
 }
 const fileDate = (f) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date(f.lastModified || Date.now()));
@@ -254,12 +266,13 @@ async function uploadPhotos(files, meta) {
   if (!files || !files.length) return;
   let done = 0;
   for (const file of files) {
-    toast(`Uploading photo ${done + 1} of ${files.length}…`);
+    toast(`Preparing photo ${done + 1} of ${files.length}…`);
     let bmp;
     try { bmp = await decode(file); } catch { throw new Error(`Couldn't open ${file.name}. Try a JPEG or PNG photo.`); }
     const full = await encode(bmp, 1600, 0.82);
     const thumb = await encode(bmp, 400, 0.72);
     bmp.close?.();
+    toast(`Uploading photo ${done + 1} of ${files.length}…`);
     const fd = new FormData();
     fd.append("full", full.blob, "photo.jpg");
     fd.append("thumb", thumb.blob, "thumb.jpg");
@@ -275,12 +288,20 @@ async function uploadPhotos(files, meta) {
   toast(done === 1 ? "Photo saved" : `${done} photos saved`);
 }
 
+// iPhone Safari only reports the chosen photos if the file input is part of the page.
 function pickPhotos(meta) {
   const input = document.createElement("input");
   input.type = "file"; input.accept = "image/*"; input.multiple = true;
-  input.onchange = async () => {
-    try { await uploadPhotos([...input.files], meta); route(); } catch (e) { alert(e.message); route(); }
-  };
+  input.style.cssText = "position:fixed;left:-1000px;top:0;opacity:0";
+  document.body.appendChild(input);
+  input.addEventListener("change", async () => {
+    const files = [...input.files];
+    input.remove();
+    if (!files.length) return;
+    toast("Preparing photo…");
+    try { await uploadPhotos(files, meta); } catch (e) { alert(e.message); }
+    route();
+  }, { once: true });
   input.click();
 }
 
