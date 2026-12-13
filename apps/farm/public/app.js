@@ -377,11 +377,67 @@ function adg(c) {
   return d > 0 ? (c.last_kg - c.first_kg) / d : null;
 }
 
+// ---------------------------------------------------------------- before and now
+// Side-by-side first and latest photo, with the weight nearest each photo and the gain between.
+function pairHtml(a, b) {
+  const side = (p, label) => p ? `<figure>
+      <img src="${photoUrl(p.id)}" alt="${label} photo" loading="lazy" data-ph="${p.id}">
+      <figcaption><b>${label}</b> · ${fmtDate(p.taken_on)}${p.kg ? ` · ${num(p.kg.kg, 1)} kg` : ""}</figcaption></figure>`
+    : `<figure class="nophoto"><div>Add a newer photo to compare</div><figcaption><b>${label}</b></figcaption></figure>`;
+  let gain = "";
+  if (a && b) {
+    const days = daysBetween(a.taken_on, b.taken_on);
+    const parts = [`${days} day${days === 1 ? "" : "s"} apart`];
+    if (a.kg && b.kg) {
+      const d = b.kg.kg - a.kg.kg;
+      const wd = daysBetween(a.kg.date, b.kg.date);
+      parts.push(`${d >= 0 ? "+" : ""}${num(d, 1)} kg` + (wd > 0 ? ` (${num(d / wd, 2)} kg/day)` : ""));
+    } else parts.push("no weighing near one of the photos");
+    gain = `<p class="pair-gain">${parts.join(" · ")}</p>`;
+  }
+  return `<div class="pair">${side(a, "First")}${side(b, "Latest")}</div>${gain}`;
+}
+
+// Attach the nearest weighing (attached weighing first, else within 14 days) to a photo.
+function withWeight(p, weights) {
+  if (!p) return null;
+  const d = p.taken_on || p.created_at?.slice(0, 10);
+  let kg = null;
+  if (p.log_kind === "weight") { const w = weights.find((x) => x.id === p.log_id); if (w) kg = { kg: w.kg, date: w.date }; }
+  if (!kg) {
+    let gap = 15;
+    for (const w of weights) { const g = Math.abs(daysBetween(w.date, d)); if (g < gap) { gap = g; kg = { kg: w.kg, date: w.date }; } }
+  }
+  return { ...p, taken_on: d, kg };
+}
+
+async function compare(params) {
+  const status = params.get("status") || "here";
+  const { cattle, without } = await api("compare" + (status === "all" ? "?status=all" : ""));
+  view.innerHTML = `
+    <p><a href="#cattle">← Cattle</a></p>
+    <div class="head"><h1>Before and now</h1>
+      <select id="st"><option value="here">On the farm</option><option value="all">All, including sold</option></select></div>
+    ${cattle.length ? cattle.map((c) => `<section class="card">
+        <div class="head" style="margin-bottom:8px"><h2 style="margin:0"><a href="#cattle/${c.id}">${esc(c.tag)}</a>${c.vid ? ` <span class="muted">${esc(c.vid)}</span>` : ""}</h2>
+          <span class="small muted">${[c.pen_name, c.count + " photo" + (c.count === 1 ? "" : "s"), c.status !== "active" ? cap(c.status) : ""].filter(Boolean).map(esc).join(" · ")}</span></div>
+        ${pairHtml(c.first, c.latest)}</section>`).join("")
+      : `<p class="empty">No photos yet. Open an animal and use "Add photos".</p>`}
+    ${without ? `<p class="small muted">${without} animal${without === 1 ? " has" : "s have"} no photos yet.</p>` : ""}`;
+  $("#st").value = status;
+  $("#st").onchange = (e) => { location.hash = "compare" + (e.target.value === "all" ? "?status=all" : ""); };
+  const lookup = Object.fromEntries(cattle.flatMap((c) => [c.first, c.latest].filter(Boolean).map((p) => [p.id, p])));
+  view.onclick = (e) => {
+    const ph = e.target.closest("[data-ph]")?.dataset.ph;
+    if (ph) showPhoto(lookup[ph]);
+  };
+}
+
 async function cattleList(params) {
   await needLists("cattle", "pens");
   const status = params.get("status") || "here";
   view.innerHTML = `
-    <div class="head"><h1>Cattle</h1><button class="btn small" id="add">Add animal</button></div>
+    <div class="head"><h1>Cattle</h1><span><a class="btn ghost small" href="#compare">Before and now</a> <button class="btn small" id="add">Add animal</button></span></div>
     <div class="filters">
       <input id="q" type="search" placeholder="Search tag, name, breed, pen">
       <select id="st">
@@ -418,6 +474,9 @@ async function cattleList(params) {
 async function cattleDetail(id) {
   const [{ animal: c, weights, health }, photos] = await Promise.all([api("cattle/" + id), api("photos?cattle_id=" + id), needLists("pens")]);
   const byLog = (kind, logId) => photos.filter((p) => p.log_kind === kind && p.log_id === logId);
+  // photos come newest first; options are indexes into that list
+  const photoOpts = (sel) => photos.map((p, i) =>
+    `<option value="${i}" ${i === sel ? "selected" : ""}>${esc(fmtDate(p.taken_on || p.created_at?.slice(0, 10)))}${p.caption ? " · " + esc(p.caption) : ""}</option>`).join("");
   const strip = (list) => list.length ? `<span class="mini">${list.map((p) =>
     `<img src="${photoUrl(p.id, true)}" alt="" loading="lazy" width="36" height="36" data-ph="${p.id}">`).join("")}</span>` : "";
   const w = [...weights].reverse(); // oldest first for gains
@@ -463,6 +522,9 @@ async function cattleDetail(id) {
     <section class="card"><h2>Health</h2>${health.length ? `<ul class="list">${health.map((h) =>
       `<li class="row" data-h="${h.id}"><span class="main"><span class="title">${esc(KIND.find(([k]) => k === h.kind)?.[1] || h.kind)}${h.product ? " · " + esc(h.product) : ""}</span>
       <div class="sub">${fmtDate(h.date)}${h.dose ? " · " + esc(h.dose) : ""}${h.cattle_id ? "" : " · whole pen"}${h.notes ? " · " + esc(h.notes) : ""}</div>${strip(byLog("health", h.id))}</span></li>`).join("")}</ul>` : `<p class="muted">No treatments recorded.</p>`}</section>
+    ${photos.length > 1 ? `<section class="card"><h2>Before and now</h2>
+      <div class="filters"><select id="cmpA">${photoOpts(photos.length - 1)}</select><select id="cmpB">${photoOpts(0)}</select></div>
+      <div id="cmp"></div></section>` : ""}
     <section class="card"><h2>Photos</h2>${photos.length ? `<div class="gallery">${photos.map((p) =>
       `<figure><img src="${photoUrl(p.id, true)}" alt="${esc(p.caption || "")}" loading="lazy" data-ph="${p.id}">
         <figcaption>${fmtDate(p.taken_on)}${p.log_kind ? " · " + (p.log_kind === "weight" ? "weighing" : "treatment") : ""}</figcaption></figure>`).join("")}</div>`
@@ -472,6 +534,14 @@ async function cattleDetail(id) {
   $("#h").onclick = () => recordHealth(c.id, c.pen_id);
   $("#e").onclick = () => edit("cattle", cattleFields(), "Edit " + c.tag, c);
   $("#p").onclick = () => pickPhotos({ cattle_id: c.id });
+  if (photos.length > 1) {
+    const drawCmp = () => {
+      const a = withWeight(photos[$("#cmpA").value], weights), b = withWeight(photos[$("#cmpB").value], weights);
+      const [x, y] = (a.taken_on || "") <= (b.taken_on || "") ? [a, b] : [b, a];
+      $("#cmp").innerHTML = pairHtml(x, y);
+    };
+    $("#cmpA").onchange = drawCmp; $("#cmpB").onchange = drawCmp; drawCmp();
+  }
   view.onclick = async (e) => {
     const ph = e.target.closest("[data-ph]")?.dataset.ph;
     if (ph) { e.stopPropagation(); return showPhoto(photos.find((p) => String(p.id) === ph), { mainId: c.photo_id, cattleId: c.id }); }
@@ -656,6 +726,7 @@ async function route() {
   try {
     if (section === "cattle" && id) await cattleDetail(id);
     else if (section === "cattle") await cattleList(params);
+    else if (section === "compare") await compare(params);
     else if (section === "pens") await pens();
     else if (section === "feeds" && id) await feedDetail(id);
     else if (section === "feeds") await feeds();

@@ -175,6 +175,28 @@ async function api(request, env, url, me) {
 
   if (parts[0] === "photos") return photosApi(request, env, url, me, parts);
 
+  // First and latest photo of each animal, with the weight closest to each photo's date.
+  if (parts[0] === "compare" && m === "GET") {
+    const all = url.searchParams.get("status") === "all";
+    const [cattle, photos, weights] = await db.batch([
+      db.prepare(`SELECT c.id, c.tag, c.vid, c.status, p.name AS pen_name FROM cattle c LEFT JOIN pens p ON p.id = c.pen_id
+        ${all ? "" : "WHERE c.status IN ('active','sick')"} ORDER BY c.tag COLLATE NOCASE`),
+      db.prepare(`SELECT id, cattle_id, log_kind, log_id, caption, COALESCE(taken_on, substr(created_at, 1, 10)) AS taken_on, created_by
+        FROM photos WHERE cattle_id IS NOT NULL ORDER BY taken_on, id`),
+      db.prepare("SELECT id, cattle_id, date, kg FROM weights ORDER BY date, id"),
+    ]);
+    const out = [];
+    for (const c of cattle.results) {
+      const ps = photos.results.filter((p) => p.cattle_id === c.id);
+      if (!ps.length) continue;
+      const ws = weights.results.filter((w) => w.cattle_id === c.id);
+      const at = (p) => ({ ...p, kg: weightFor(p, ws) });
+      out.push({ ...c, count: ps.length, first: at(ps[0]), latest: ps.length > 1 ? at(ps[ps.length - 1]) : null });
+    }
+    const without = cattle.results.length - out.length;
+    return json({ cattle: out, without });
+  }
+
   const res = RESOURCES[parts[0]];
   if (!res) throw new HttpError(404, "not_found");
   const table = parts[0];
@@ -431,6 +453,20 @@ async function deletePhotos(env, where, binds) {
     env.DB.prepare(`UPDATE cattle SET photo_id = NULL WHERE photo_id IN (${marks})`).bind(...ids),
     env.DB.prepare(`DELETE FROM photos WHERE id IN (${marks})`).bind(...ids),
   ]);
+}
+
+// The weighing a photo was attached to, or else the closest weighing within 14 days of it.
+function weightFor(photo, weights) {
+  if (photo.log_kind === "weight") {
+    const w = weights.find((x) => x.id === photo.log_id);
+    if (w) return { kg: w.kg, date: w.date };
+  }
+  let best = null, bestGap = 15;
+  for (const w of weights) {
+    const gap = Math.abs(Date.parse(w.date) - Date.parse(photo.taken_on)) / 86400000;
+    if (gap < bestGap) { best = w; bestGap = gap; }
+  }
+  return best ? { kg: best.kg, date: best.date } : null;
 }
 
 function isJpeg(buf) {
