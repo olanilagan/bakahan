@@ -3,8 +3,8 @@
 // Security layers:
 //   1. Cloudflare Access (dashboard) gates farm.bakahan.com with email one-time codes.
 //   2. This Worker re-verifies the Access JWT on every request and fails closed.
-//   3. The signed-in email must be an active member (table `members`); the owner (OWNER_EMAIL
-//      secret) is always an admin and can't be removed. Roles: admin > staff. Staff never receive
+//   3. The signed-in email must be an active member (table `members`). All admins are equal; the
+//      FIRST_ADMIN_EMAIL secret only seeds the very first admin. Roles: admin > staff. Staff never receive
 //      money data or price/cost fields.
 //   4. Writes require a same-origin JSON request (CSRF), and every column is whitelisted.
 
@@ -120,7 +120,7 @@ async function api(request, env, url, me) {
     if (!can(me, "admin")) throw new HttpError(403, "forbidden");
     if (m === "GET") {
       const { results } = await db.prepare("SELECT email, name, role, active, created_at FROM members ORDER BY role, name").all();
-      return json(results.map((r) => ({ ...r, fixed: r.email === ownerEmail(env) })));
+      return json(results.map((r) => ({ ...r, self: r.email === me.email })));
     }
     if (m === "POST") {
       const b = await body(request);
@@ -128,7 +128,7 @@ async function api(request, env, url, me) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) throw new HttpError(400, "bad_email");
       const role = b.role;
       if (role !== "admin" && role !== "staff") throw new HttpError(400, "bad_role");
-      if (email === ownerEmail(env)) throw new HttpError(400, "owner_is_fixed");
+      if (email === me.email) throw new HttpError(400, "cant_change_self"); // stops an admin locking themselves out
       const name = String(b.name || "").trim().slice(0, 60);
       const active = b.active === 0 ? 0 : 1;
       await db.prepare(
@@ -372,16 +372,15 @@ function sameOrigin(request, url) {
 }
 
 // ---------------------------------------------------------------- members
-const ownerEmail = (env) => String(env.OWNER_EMAIL || "").trim().toLowerCase();
-
+// The first admin is seeded from a secret only while the people list is empty. After that
+// everyone, including that person, is an ordinary member managed on the People screen.
 async function memberFor(env, email) {
   if (!email) return null;
-  const owner = ownerEmail(env);
-  if (owner && email === owner) {
+  const first = String(env.FIRST_ADMIN_EMAIL || "").trim().toLowerCase();
+  if (first && email === first) {
     await env.DB.prepare(
-      "INSERT INTO members (email, name, role) VALUES (?, '', 'admin') ON CONFLICT(email) DO UPDATE SET role = 'admin', active = 1"
+      "INSERT INTO members (email, name, role) SELECT ?, '', 'admin' WHERE NOT EXISTS (SELECT 1 FROM members)"
     ).bind(email).run();
-    return { email, role: "admin", name: (await env.DB.prepare("SELECT name FROM members WHERE email = ?").bind(email).first())?.name || "" };
   }
   const row = await env.DB.prepare("SELECT email, name, role FROM members WHERE email = ? AND active = 1").bind(email).first();
   return row || null;
