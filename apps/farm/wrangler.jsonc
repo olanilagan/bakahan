@@ -17,6 +17,8 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "farm", "database_id": "8de883d1-3b3a-44f5-8cb1-4be8da0256db", "migrations_dir": "migrations" }
   ],
+  // Private bucket for cattle photos. No public access; photos are served through the Worker.
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "farm-photos" }],
   "vars": {
     "ACCESS_TEAM_DOMAIN": "summer-hill-3c2a.cloudflareaccess.com",
     // Audience tag of the "Bakahan Farm" Access application. Empty = nobody gets in.

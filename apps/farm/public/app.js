@@ -67,6 +67,8 @@ function fieldHtml(f, v) {
       `<option value="${esc(ov)}" ${String(ov) === String(val) ? "selected" : ""}>${esc(ol)}</option>`).join("")}</select>`;
   } else if (f.type === "textarea") {
     input = `<textarea id="${id}" name="${f.name}" ${req}>${esc(val)}</textarea>`;
+  } else if (f.type === "photos") {
+    input = `<input id="${id}" name="${f.name}" type="file" accept="image/*" multiple>`;
   } else {
     const extra = f.type === "number" ? `inputmode="decimal" step="${f.step || "any"}"` : "";
     const list = f.list ? `list="${id}_list"` : "";
@@ -99,6 +101,7 @@ function openForm({ title, fields, values = {}, onSave, onDelete }) {
     const data = {};
     for (const f of fields) {
       const el = $("#f_" + f.name);
+      if (f.type === "photos") { data[f.name] = [...el.files]; continue; }
       let v = el.value.trim();
       if (f.type === "number") v = v === "" ? null : Number(v.replace(/,/g, ""));
       else if (v === "") v = null;
@@ -209,8 +212,95 @@ const edit = (table, fields, title, row, canDelete = isAdmin()) => openForm({
 async function needLists(...names) {
   await Promise.all(names.map(async (n) => { S[n] = await api(n); }));
 }
-const recordWeight = async (id) => { await needLists("cattle"); add("weights", weightFields(id), "Record weight"); };
-const recordHealth = async (id, pen) => { await needLists("cattle", "pens"); add("health", healthFields(id, pen), "Record treatment"); };
+const PHOTO_FIELD = { name: "photos", label: "Photos (optional)", type: "photos" };
+// Save a log entry, then upload any photos chosen in the form against it.
+const addLog = (table, kind, fields, title) => openForm({
+  title, fields: [...fields, PHOTO_FIELD],
+  onSave: async ({ photos, ...d }) => {
+    const { id } = await api(table, { method: "POST", body: d });
+    await uploadPhotos(photos, { log_kind: kind, log_id: id, cattle_id: d.cattle_id, taken_on: d.date });
+  },
+});
+const recordWeight = async (id) => { await needLists("cattle"); addLog("weights", "weight", weightFields(id), "Record weight"); };
+const recordHealth = async (id, pen) => { await needLists("cattle", "pens"); addLog("health", "health", healthFields(id, pen), "Record treatment"); };
+const editHealth = (h) => openForm({
+  title: "Edit treatment", fields: [...healthFields(), { ...PHOTO_FIELD, label: "Add photos" }], values: h,
+  onSave: async ({ photos, ...d }) => {
+    await api(`health/${h.id}`, { method: "PUT", body: d });
+    await uploadPhotos(photos, { log_kind: "health", log_id: h.id, cattle_id: d.cattle_id, taken_on: d.date });
+  },
+  onDelete: isAdmin() ? () => api(`health/${h.id}`, { method: "DELETE" }) : null,
+});
+
+// ---------------------------------------------------------------- photos
+// Each photo is resized on the phone and re-encoded as JPEG (which also drops the GPS location
+// cameras store), then uploaded as a full-size copy and a small thumbnail.
+const photoUrl = (id, thumb) => `/api/photos/${id}${thumb ? "?size=thumb" : ""}`;
+
+async function decode(file) {
+  try { return await createImageBitmap(file, { imageOrientation: "from-image" }); }
+  catch { return await createImageBitmap(file); }
+}
+function encode(bmp, maxSide, quality) {
+  const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((ok, bad) => c.toBlob((b) => (b ? ok({ blob: b, w: c.width, h: c.height }) : bad(new Error("Couldn't read that photo."))), "image/jpeg", quality));
+}
+const fileDate = (f) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date(f.lastModified || Date.now()));
+
+async function uploadPhotos(files, meta) {
+  if (!files || !files.length) return;
+  let done = 0;
+  for (const file of files) {
+    toast(`Uploading photo ${done + 1} of ${files.length}…`);
+    let bmp;
+    try { bmp = await decode(file); } catch { throw new Error(`Couldn't open ${file.name}. Try a JPEG or PNG photo.`); }
+    const full = await encode(bmp, 1600, 0.82);
+    const thumb = await encode(bmp, 400, 0.72);
+    bmp.close?.();
+    const fd = new FormData();
+    fd.append("full", full.blob, "photo.jpg");
+    fd.append("thumb", thumb.blob, "thumb.jpg");
+    fd.append("width", full.w); fd.append("height", full.h);
+    for (const [k, v] of Object.entries(meta)) if (v != null && v !== "") fd.append(k, v);
+    if (!meta.taken_on) fd.append("taken_on", fileDate(file));
+    let r;
+    try { r = await fetch("/api/photos", { method: "POST", body: fd, credentials: "same-origin" }); }
+    catch { throw new Error(`Upload failed after ${done} photo(s). Check your signal and try again.`); }
+    if (!r.ok) throw new Error(`Upload failed after ${done} photo(s) (${(await r.json().catch(() => ({}))).error || r.status}).`);
+    done++;
+  }
+  toast(done === 1 ? "Photo saved" : `${done} photos saved`);
+}
+
+function pickPhotos(meta) {
+  const input = document.createElement("input");
+  input.type = "file"; input.accept = "image/*"; input.multiple = true;
+  input.onchange = async () => {
+    try { await uploadPhotos([...input.files], meta); route(); } catch (e) { alert(e.message); route(); }
+  };
+  input.click();
+}
+
+function showPhoto(p, { mainId, cattleId } = {}) {
+  const dlg = $("#pv");
+  $("#pvImg").src = photoUrl(p.id);
+  $("#pvImg").alt = p.caption || "Photo";
+  $("#pvInfo").textContent = [p.caption, fmtDate(p.taken_on), (p.created_by || "").split("@")[0]].filter(Boolean).join(" · ");
+  const main = $("#pvMain");
+  main.hidden = !cattleId || p.id === mainId;
+  main.onclick = async () => { await api(`cattle/${cattleId}`, { method: "PUT", body: { photo_id: p.id } }); dlg.close(); toast("Main photo set"); route(); };
+  const del = $("#pvDel");
+  del.hidden = !isAdmin();
+  del.onclick = async () => {
+    if (!confirm("Delete this photo?")) return;
+    await api(`photos/${p.id}`, { method: "DELETE" }); dlg.close(); toast("Photo deleted"); route();
+  };
+  $("#pvClose").onclick = () => dlg.close();
+  dlg.showModal();
+}
 const recordMove = async (sign, feedId) => {
   await needLists("feeds", "pens");
   if (!S.feeds.length) return toast("Add a feed first");
@@ -289,7 +379,8 @@ async function cattleList(params) {
     $("#rows").innerHTML = rows.length ? rows.map((c) => {
       const g = adg(c);
       return `<li class="row" data-id="${c.id}">
-        <span class="main"><span class="title">${esc(c.tag)}</span>${c.vid ? ` <span class="muted">${esc(c.vid)}</span>` : ""}
+        ${c.photo_id ? `<img class="thumb" src="${photoUrl(c.photo_id, true)}" alt="" loading="lazy" width="48" height="48">` : `<span class="thumb none"></span>`}
+        <span class="main grow"><span class="title">${esc(c.tag)}</span>${c.vid ? ` <span class="muted">${esc(c.vid)}</span>` : ""}
           <div class="sub">${[c.tag_color, c.breed, cap(c.sex), c.pen_name].filter(Boolean).map(esc).join(" · ")}</div></span>
         <span class="right">${c.last_kg ? `<b>${num(c.last_kg)} kg</b>` : `<span class="muted small">no weight</span>`}
           <div class="sub">${g != null ? `${num(g, 2)} kg/day` : ""} ${c.status !== "active" ? `<span class="tag ${c.status}">${cap(c.status)}</span>` : ""}</div></span>
@@ -304,7 +395,10 @@ async function cattleList(params) {
 }
 
 async function cattleDetail(id) {
-  const [{ animal: c, weights, health }] = await Promise.all([api("cattle/" + id), needLists("pens")]);
+  const [{ animal: c, weights, health }, photos] = await Promise.all([api("cattle/" + id), api("photos?cattle_id=" + id), needLists("pens")]);
+  const byLog = (kind, logId) => photos.filter((p) => p.log_kind === kind && p.log_id === logId);
+  const strip = (list) => list.length ? `<span class="mini">${list.map((p) =>
+    `<img src="${photoUrl(p.id, true)}" alt="" loading="lazy" width="36" height="36" data-ph="${p.id}">`).join("")}</span>` : "";
   const w = [...weights].reverse(); // oldest first for gains
   const wRows = w.map((x, i) => {
     const prev = w[i - 1];
@@ -321,9 +415,11 @@ async function cattleDetail(id) {
     <p><a href="#cattle">← Cattle</a></p>
     <div class="head"><h1>${esc(c.tag)} ${c.vid ? `<span class="muted">${esc(c.vid)}</span>` : ""}</h1>
       ${c.status !== "active" ? `<span class="tag ${c.status}">${cap(c.status)}</span>` : ""}</div>
+    ${c.photo_id ? `<img class="hero" src="${photoUrl(c.photo_id)}" alt="Photo of ${esc(c.tag)}" data-ph="${c.photo_id}">` : ""}
     <div class="actions">
       <button class="btn" id="w">Record weight</button>
       <button class="btn" id="h">Record treatment</button>
+      <button class="btn ghost" id="p">Add photos</button>
       <button class="btn ghost" id="e">Edit details</button>
     </div>
     <div class="grid">
@@ -339,21 +435,31 @@ async function cattleDetail(id) {
     </dl></section>
     <section class="card"><h2>Weights</h2>${wRows.length ? `<div class="scroll"><table>
       <tr><th>Date</th><th class="num">kg</th><th class="num">kg/day</th><th>How</th><th></th></tr>
-      ${wRows.map((x) => `<tr><td>${fmtDate(x.date)}</td><td class="num">${num(x.kg, 1)}</td><td class="num">${x.gain != null ? num(x.gain, 2) : ""}</td><td>${esc(cap(x.method))}</td>
-        <td class="num">${isAdmin() ? `<button class="btn ghost small" data-delw="${x.id}">Delete</button>` : ""}</td></tr>`).join("")}
+      ${wRows.map((x) => `<tr><td>${fmtDate(x.date)}${strip(byLog("weight", x.id))}</td><td class="num">${num(x.kg, 1)}</td><td class="num">${x.gain != null ? num(x.gain, 2) : ""}</td><td>${esc(cap(x.method))}</td>
+        <td class="num nowrap"><button class="btn ghost small" data-wph="${x.id}" data-date="${esc(x.date)}">+ Photo</button>
+        ${isAdmin() ? `<button class="btn ghost small" data-delw="${x.id}">Delete</button>` : ""}</td></tr>`).join("")}
     </table></div>` : `<p class="muted">Not weighed yet.</p>`}</section>
     <section class="card"><h2>Health</h2>${health.length ? `<ul class="list">${health.map((h) =>
       `<li class="row" data-h="${h.id}"><span class="main"><span class="title">${esc(KIND.find(([k]) => k === h.kind)?.[1] || h.kind)}${h.product ? " · " + esc(h.product) : ""}</span>
-      <div class="sub">${fmtDate(h.date)}${h.dose ? " · " + esc(h.dose) : ""}${h.cattle_id ? "" : " · whole pen"}${h.notes ? " · " + esc(h.notes) : ""}</div></span></li>`).join("")}</ul>` : `<p class="muted">No treatments recorded.</p>`}</section>`;
+      <div class="sub">${fmtDate(h.date)}${h.dose ? " · " + esc(h.dose) : ""}${h.cattle_id ? "" : " · whole pen"}${h.notes ? " · " + esc(h.notes) : ""}</div>${strip(byLog("health", h.id))}</span></li>`).join("")}</ul>` : `<p class="muted">No treatments recorded.</p>`}</section>
+    <section class="card"><h2>Photos</h2>${photos.length ? `<div class="gallery">${photos.map((p) =>
+      `<figure><img src="${photoUrl(p.id, true)}" alt="${esc(p.caption || "")}" loading="lazy" data-ph="${p.id}">
+        <figcaption>${fmtDate(p.taken_on)}${p.log_kind ? " · " + (p.log_kind === "weight" ? "weighing" : "treatment") : ""}</figcaption></figure>`).join("")}</div>`
+      : `<p class="muted">No photos yet. Use "Add photos" to take one or choose from your gallery.</p>`}</section>`;
 
   $("#w").onclick = () => recordWeight(c.id);
   $("#h").onclick = () => recordHealth(c.id, c.pen_id);
   $("#e").onclick = () => edit("cattle", cattleFields(), "Edit " + c.tag, c);
+  $("#p").onclick = () => pickPhotos({ cattle_id: c.id });
   view.onclick = async (e) => {
+    const ph = e.target.closest("[data-ph]")?.dataset.ph;
+    if (ph) { e.stopPropagation(); return showPhoto(photos.find((p) => String(p.id) === ph), { mainId: c.photo_id, cattleId: c.id }); }
+    const wph = e.target.closest("[data-wph]");
+    if (wph) return pickPhotos({ cattle_id: c.id, log_kind: "weight", log_id: wph.dataset.wph, taken_on: wph.dataset.date });
     const dw = e.target.closest("[data-delw]")?.dataset.delw;
     if (dw && confirm("Delete this weight?")) { await api("weights/" + dw, { method: "DELETE" }); route(); }
     const hid = e.target.closest("[data-h]")?.dataset.h;
-    if (hid) { await needLists("cattle"); edit("health", healthFields(), "Edit treatment", health.find((x) => String(x.id) === hid)); }
+    if (hid) { await needLists("cattle", "pens"); editHealth(health.find((x) => String(x.id) === hid)); }
   };
 }
 
@@ -506,7 +612,7 @@ async function more() {
   }
   view.onclick = (e) => {
     const hid = e.target.closest("[data-h]")?.dataset.h;
-    if (hid) edit("health", healthFields(), "Edit treatment", health.find((x) => String(x.id) === hid));
+    if (hid) editHealth(health.find((x) => String(x.id) === hid));
     const em = e.target.closest("[data-m]")?.dataset.m;
     const m = members?.find((x) => x.email === em);
     if (m && m.self) toast("Another admin can change your own entry.");

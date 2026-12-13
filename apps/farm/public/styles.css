@@ -126,3 +126,21 @@ dialog form { padding: 18px; overflow-y: auto; max-height: calc(100vh - 24px); }
 }
 .toast.show { opacity: 1; }
 .empty { text-align: center; color: var(--muted); padding: 24px 8px; }
+
+/* photos */
+.row .grow { flex: 1; }
+.thumb { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; flex: none; background: var(--green-100); }
+.thumb.none { display: block; }
+.hero { display: block; width: 100%; max-height: 360px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; cursor: zoom-in; background: var(--green-100); }
+.mini { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.mini img { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; cursor: zoom-in; }
+.gallery { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+.gallery figure { margin: 0; }
+.gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; cursor: zoom-in; display: block; background: var(--green-100); }
+.gallery figcaption { font-size: .75rem; color: var(--muted); margin-top: 2px; }
+.nowrap { white-space: nowrap; }
+dialog.pv { padding: 12px; width: min(900px, calc(100vw - 16px)); }
+dialog.pv img { display: block; width: 100%; max-height: calc(100vh - 160px); object-fit: contain; border-radius: 8px; background: #000; }
+dialog.pv p { margin: 8px 2px 0; color: var(--muted); }
+dialog.pv .dlg-actions { position: static; padding-bottom: 0; }
+input[type=file] { padding: 8px; }

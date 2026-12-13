@@ -34,7 +34,7 @@ const RESOURCES = {
       buy_price: { ...NUM, secret: true },
       pen_id: INT, status: ENUM("active", "sick", "sold", "dead"), exit_date: DATE,
       sale_price: { ...NUM, secret: true },
-      notes: T(2000),
+      notes: T(2000), photo_id: INT,
     },
   },
   weights: {
@@ -173,6 +173,8 @@ async function api(request, env, url, me) {
     return json({ ok: true }, 201);
   }
 
+  if (parts[0] === "photos") return photosApi(request, env, url, me, parts);
+
   const res = RESOURCES[parts[0]];
   if (!res) throw new HttpError(404, "not_found");
   const table = parts[0];
@@ -204,6 +206,7 @@ async function api(request, env, url, me) {
   if (m === "DELETE" && id) {
     if (!can(me, res.del)) throw new HttpError(403, "forbidden");
     if (table === "cattle") {
+      await deletePhotos(env, "cattle_id = ? OR (log_kind = 'weight' AND log_id IN (SELECT id FROM weights WHERE cattle_id = ?)) OR (log_kind = 'health' AND log_id IN (SELECT id FROM health WHERE cattle_id = ?))", [id, id, id]);
       await db.batch([
         db.prepare("DELETE FROM weights WHERE cattle_id = ?").bind(id),
         db.prepare("DELETE FROM health WHERE cattle_id = ?").bind(id),
@@ -224,6 +227,9 @@ async function api(request, env, url, me) {
         db.prepare("DELETE FROM pens WHERE id = ?").bind(id),
       ]);
     } else {
+      if (table === "weights" || table === "health") {
+        await deletePhotos(env, "log_kind = ? AND log_id = ?", [table === "weights" ? "weight" : "health", id]);
+      }
       await db.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(id).run();
     }
     return json({ ok: true });
@@ -316,6 +322,120 @@ async function summary(db, me) {
     lowStock: lowStock.results, dueWeigh: dueWeigh.results, expiring: expiring.results,
     recent: recent.results, money: money ? money.results : null,
   };
+}
+
+// ---------------------------------------------------------------- photos (private R2 bucket)
+// The phone resizes each photo and re-encodes it as JPEG before upload, which also drops the
+// location data cameras embed. The server checks type and size, and serves photos only through
+// this Worker, so they are as private as the rest of the app.
+const MAX_FULL = 4 * 1024 * 1024;
+const MAX_THUMB = 400 * 1024;
+const thumbKey = (key) => key.replace(/\.jpg$/, "_t.jpg");
+
+async function photosApi(request, env, url, me, parts) {
+  const db = env.DB;
+  const m = request.method;
+  const id = parts[1] ? toId(parts[1]) : null;
+
+  if (m === "GET" && !id) {
+    const cattle = url.searchParams.get("cattle_id");
+    if (!cattle) throw new HttpError(400, "missing_cattle_id");
+    const cid = toId(cattle);
+    const { results } = await db.prepare(
+      `SELECT id, cattle_id, log_kind, log_id, caption, taken_on, width, height, created_by, created_at FROM photos
+       WHERE cattle_id = ? OR (log_kind = 'health' AND log_id IN (SELECT id FROM health WHERE cattle_id = ?))
+       ORDER BY COALESCE(taken_on, substr(created_at, 1, 10)) DESC, id DESC`
+    ).bind(cid, cid).all();
+    return json(results);
+  }
+
+  if (m === "GET" && id) {
+    const row = await db.prepare("SELECT r2_key FROM photos WHERE id = ?").bind(id).first();
+    if (!row) throw new HttpError(404, "not_found");
+    const obj = await env.PHOTOS.get(url.searchParams.get("size") === "thumb" ? thumbKey(row.r2_key) : row.r2_key);
+    if (!obj) throw new HttpError(404, "not_found");
+    return new Response(obj.body, {
+      headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=31536000, immutable" },
+    });
+  }
+
+  if (m === "POST" && !id) {
+    if (!can(me, "staff")) throw new HttpError(403, "forbidden");
+    if (Number(request.headers.get("Content-Length") || 0) > MAX_FULL + MAX_THUMB + 64 * 1024) throw new HttpError(413, "too_large");
+    if (!(request.headers.get("Content-Type") || "").startsWith("multipart/form-data")) throw new HttpError(415, "multipart_only");
+    const form = await request.formData();
+    const full = form.get("full"), thumb = form.get("thumb");
+    if (!(full instanceof File) || !(thumb instanceof File)) throw new HttpError(400, "missing_photo");
+    if (full.size > MAX_FULL || thumb.size > MAX_THUMB) throw new HttpError(413, "too_large");
+    const [fullBytes, thumbBytes] = await Promise.all([full.arrayBuffer(), thumb.arrayBuffer()]);
+    if (!isJpeg(fullBytes) || !isJpeg(thumbBytes)) throw new HttpError(415, "jpeg_only");
+
+    let cattleId = form.get("cattle_id") ? toId(form.get("cattle_id")) : null;
+    const logKind = form.get("log_kind") || null;
+    const logId = form.get("log_id") ? toId(form.get("log_id")) : null;
+    if (logKind && logKind !== "weight" && logKind !== "health") throw new HttpError(400, "bad_log_kind");
+    if (!!logKind !== !!logId) throw new HttpError(400, "bad_log");
+    if (logKind) {
+      const log = await db.prepare(`SELECT cattle_id FROM ${logKind === "weight" ? "weights" : "health"} WHERE id = ?`).bind(logId).first();
+      if (!log) throw new HttpError(404, "log_not_found");
+      cattleId = log.cattle_id ?? cattleId;
+    }
+    if (cattleId) {
+      const c = await db.prepare("SELECT id FROM cattle WHERE id = ?").bind(cattleId).first();
+      if (!c) throw new HttpError(404, "cattle_not_found");
+    }
+    if (!cattleId && !logKind) throw new HttpError(400, "missing_cattle_id");
+    const caption = coerce("caption", T(200), form.get("caption"));
+    const takenOn = coerce("taken_on", DATE, form.get("taken_on"));
+    const width = coerce("width", INT, form.get("width"));
+    const height = coerce("height", INT, form.get("height"));
+
+    const key = `p/${crypto.randomUUID()}.jpg`;
+    const meta = { httpMetadata: { contentType: "image/jpeg" } };
+    await Promise.all([env.PHOTOS.put(key, fullBytes, meta), env.PHOTOS.put(thumbKey(key), thumbBytes, meta)]);
+    const r = await db.prepare(
+      `INSERT INTO photos (r2_key, cattle_id, log_kind, log_id, caption, taken_on, bytes, width, height, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(key, cattleId, logKind, logId, caption, takenOn, full.size, width, height, me.email).run();
+    const photoId = r.meta.last_row_id;
+    if (cattleId) await db.prepare("UPDATE cattle SET photo_id = ? WHERE id = ? AND photo_id IS NULL").bind(photoId, cattleId).run();
+    return json({ id: photoId }, 201);
+  }
+
+  if (m === "PUT" && id) {
+    if (!can(me, "staff")) throw new HttpError(403, "forbidden");
+    const b = await body(request);
+    const r = await db.prepare("UPDATE photos SET caption = ?, taken_on = ? WHERE id = ?")
+      .bind(coerce("caption", T(200), b.caption), coerce("taken_on", DATE, b.taken_on), id).run();
+    if (!r.meta.changes) throw new HttpError(404, "not_found");
+    return json({ ok: true });
+  }
+
+  if (m === "DELETE" && id) {
+    if (!can(me, "admin")) throw new HttpError(403, "forbidden");
+    await deletePhotos(env, "id = ?", [id]);
+    return json({ ok: true });
+  }
+  throw new HttpError(405, "method_not_allowed");
+}
+
+// Removes matching photos from R2 and the database, and clears any main-photo links to them.
+async function deletePhotos(env, where, binds) {
+  const { results } = await env.DB.prepare(`SELECT id, r2_key FROM photos WHERE ${where}`).bind(...binds).all();
+  if (!results.length) return;
+  const keys = results.flatMap((p) => [p.r2_key, thumbKey(p.r2_key)]);
+  for (let i = 0; i < keys.length; i += 1000) await env.PHOTOS.delete(keys.slice(i, i + 1000));
+  const ids = results.map((p) => p.id);
+  const marks = ids.map(() => "?").join(", ");
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE cattle SET photo_id = NULL WHERE photo_id IN (${marks})`).bind(...ids),
+    env.DB.prepare(`DELETE FROM photos WHERE id IN (${marks})`).bind(...ids),
+  ]);
+}
+
+function isJpeg(buf) {
+  const b = new Uint8Array(buf, 0, Math.min(3, buf.byteLength));
+  return b.length === 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
 }
 
 // ---------------------------------------------------------------- validation
