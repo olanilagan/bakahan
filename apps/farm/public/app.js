@@ -18,7 +18,7 @@ const ERRORS = {
   pen_not_empty: "Move the cattle out of this pen first.",
   not_a_member: "Your email is not on the farm list yet. Ask an admin to add you.",
   forbidden: "You don't have access to that.",
-  cant_change_self: "You can't change your own entry. Ask another admin.",
+  cant_change_self: "You can't change your own role or access. Ask another admin.",
 };
 
 async function api(path, opts = {}) {
@@ -688,9 +688,20 @@ async function more() {
       <ul class="list">${members.map((m) => `<li class="row" data-m="${esc(m.email)}"><span class="main"><span class="title">${esc(m.name || m.email)}</span>
         <div class="sub">${esc(m.email)}${m.self ? " · you" : ""}</div></span><span class="right"><span class="tag ${m.active ? "" : "archived"}">${m.active ? cap(m.role) : "Removed"}</span></span></li>`).join("")}</ul>
       <div class="actions" style="margin-top:12px"><button class="btn small" id="addm">Add person</button></div></section>` : ""}
-    <section class="card"><h2>Account</h2><p class="muted">Signed in as ${esc(S.me.email)} (${esc(cap(S.me.role))}).</p>
-      <a class="btn ghost" href="/cdn-cgi/access/logout">Sign out</a></section>`;
+    <section class="card"><h2>Account</h2><p class="muted">Signed in as ${esc(S.me.name ? S.me.name + " · " : "")}${esc(S.me.email)} (${esc(cap(S.me.role))}).</p>
+      <div class="actions"><button class="btn small" id="myname">Edit my name</button>
+      <a class="btn ghost" href="/cdn-cgi/access/logout">Sign out</a></div></section>`;
   $("#h").onclick = () => recordHealth();
+  const editMyName = () => openForm({
+    title: "Your name",
+    fields: [{ name: "name", label: "Name", required: true }],
+    values: { name: S.me.name },
+    onSave: async (d) => {
+      S.me = await api("me", { method: "PUT", body: { name: d.name } });
+      setWho();
+    },
+  });
+  $("#myname").onclick = editMyName;
   const memberFields = (m) => [
     { name: "name", label: "Name", value: m?.name },
     { name: "email", label: "Email", type: "email", required: true },
@@ -706,7 +717,7 @@ async function more() {
     if (hid) editHealth(health.find((x) => String(x.id) === hid));
     const em = e.target.closest("[data-m]")?.dataset.m;
     const m = members?.find((x) => x.email === em);
-    if (m && m.self) toast("Another admin can change your own entry.");
+    if (m && m.self) editMyName();
     else if (m) openForm({ title: "Edit person", fields: memberFields(m), values: m, onSave: saveMember });
   };
 }
@@ -738,6 +749,10 @@ async function route() {
   }
 }
 
+function setWho() {
+  $("#who").textContent = (S.me.name || S.me.email.split("@")[0]) + " · " + cap(S.me.role);
+}
+
 async function start() {
   try {
     S.me = await api("me");
@@ -745,7 +760,7 @@ async function start() {
     view.innerHTML = `<div class="card"><h1>Not allowed yet</h1><p>${esc(e.message)}</p><a class="btn ghost" href="/cdn-cgi/access/logout">Sign out</a></div>`;
     return;
   }
-  $("#who").textContent = (S.me.name || S.me.email.split("@")[0]) + " · " + cap(S.me.role);
+  setWho();
   window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
   route();
 }

@@ -113,6 +113,13 @@ async function api(request, env, url, me) {
   const db = env.DB;
 
   if (parts[0] === "me" && m === "GET") return json(me);
+  if (parts[0] === "me" && m === "PUT") {
+    // Anyone signed in can change their own display name, nothing else.
+    const b = await body(request);
+    const name = String(b.name || "").trim().slice(0, 60);
+    await db.prepare("UPDATE members SET name = ? WHERE email = ?").bind(name, me.email).run();
+    return json({ ...me, name });
+  }
 
   if (parts[0] === "summary" && m === "GET") return json(await summary(db, me));
 
