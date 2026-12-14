@@ -453,6 +453,8 @@ async function cattleList(params) {
     const rows = S.cattle.filter((c) =>
       (st === "all" || (st === "here" ? c.status === "active" || c.status === "sick" : c.status === st)) &&
       (!q || [c.tag, c.vid, c.breed, c.pen_name, c.tag_color].some((x) => (x || "").toLowerCase().includes(q))));
+    // Remember this order so the animal pages can swipe through the same list.
+    S.browse = { ids: rows.map((c) => c.id), back: st === "here" ? "#cattle" : "#cattle?status=" + st };
     $("#rows").innerHTML = rows.length ? rows.map((c) => {
       const g = adg(c);
       return `<li class="row" data-id="${c.id}">
@@ -471,8 +473,49 @@ async function cattleList(params) {
   draw();
 }
 
+// The list the animal pages swipe through: the last list shown, or everyone on the farm.
+async function browseList(id) {
+  if (S.browse?.ids.includes(Number(id))) return S.browse;
+  await needLists("cattle");
+  const ids = S.cattle.filter((c) => c.status === "active" || c.status === "sick").map((c) => c.id);
+  S.browse = ids.includes(Number(id)) ? { ids, back: "#cattle" } : { ids: S.cattle.map((c) => c.id), back: "#cattle?status=all" };
+  return S.browse;
+}
+
+function goAnimal(id, dir) {
+  S.slide = dir;
+  location.replace("#cattle/" + id); // replace, so Back goes to the list, not through every animal
+}
+
+// Swipe left or right anywhere on the page, except on things that scroll sideways or take input.
+function onSwipe(prev, next) {
+  let x0 = null, y0 = 0, t0 = 0;
+  view.ontouchstart = (e) => {
+    x0 = null;
+    if (e.touches.length !== 1 || e.target.closest(".scroll, .gallery, .mini, input, select, textarea, button")) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+  };
+  view.ontouchend = (e) => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || Date.now() - t0 > 800) return;
+    if (dx < 0 && next) goAnimal(next, "next");
+    if (dx > 0 && prev) goAnimal(prev, "prev");
+  };
+  document.onkeydown = (e) => {
+    if (document.querySelector("dialog[open]") || e.target.closest("input, select, textarea")) return;
+    if (e.key === "ArrowRight" && next) goAnimal(next, "next");
+    if (e.key === "ArrowLeft" && prev) goAnimal(prev, "prev");
+  };
+}
+
 async function cattleDetail(id) {
-  const [{ animal: c, weights, health }, photos] = await Promise.all([api("cattle/" + id), api("photos?cattle_id=" + id), needLists("pens")]);
+  const [{ animal: c, weights, health }, photos, list] = await Promise.all([api("cattle/" + id), api("photos?cattle_id=" + id), browseList(id), needLists("pens")]);
+  const pos = list.ids.indexOf(c.id);
+  const prevId = pos > 0 ? list.ids[pos - 1] : null;
+  const nextId = pos >= 0 && pos < list.ids.length - 1 ? list.ids[pos + 1] : null;
+  const tagOf = (x) => S.cattle.find((a) => a.id === x)?.tag || "";
   const byLog = (kind, logId) => photos.filter((p) => p.log_kind === kind && p.log_id === logId);
   // photos come newest first; options are indexes into that list
   const photoOpts = (sel) => photos.map((p, i) =>
@@ -492,7 +535,11 @@ async function cattleDetail(id) {
   const onFarm = c.acquired_on ? daysBetween(c.acquired_on, c.exit_date || today()) : null;
 
   view.innerHTML = `
-    <p><a href="#cattle">← Cattle</a></p>
+    <div class="browse"><a href="${list.back}">← Cattle</a>
+      ${pos >= 0 && list.ids.length > 1 ? `<span class="browse-nav">
+        <button class="btn ghost small" id="prevA" ${prevId ? "" : "disabled"} aria-label="Previous animal">‹ ${esc(tagOf(prevId))}</button>
+        <span class="muted small">${pos + 1} of ${list.ids.length}</span>
+        <button class="btn ghost small" id="nextA" ${nextId ? "" : "disabled"} aria-label="Next animal">${esc(tagOf(nextId))} ›</button></span>` : ""}</div>
     <div class="head"><h1>${esc(c.tag)} ${c.vid ? `<span class="muted">${esc(c.vid)}</span>` : ""}</h1>
       ${c.status !== "active" ? `<span class="tag ${c.status}">${cap(c.status)}</span>` : ""}</div>
     ${c.photo_id ? `<img class="hero" src="${photoUrl(c.photo_id)}" alt="Photo of ${esc(c.tag)}" data-ph="${c.photo_id}">` : ""}
@@ -542,6 +589,12 @@ async function cattleDetail(id) {
     };
     $("#cmpA").onchange = drawCmp; $("#cmpB").onchange = drawCmp; drawCmp();
   }
+  if ($("#prevA")) {
+    $("#prevA").onclick = () => prevId && goAnimal(prevId, "prev");
+    $("#nextA").onclick = () => nextId && goAnimal(nextId, "next");
+  }
+  onSwipe(prevId, nextId);
+  if (S.slide) { view.classList.remove("slide-next", "slide-prev"); void view.offsetWidth; view.classList.add("slide-" + S.slide); S.slide = null; }
   view.onclick = async (e) => {
     const ph = e.target.closest("[data-ph]")?.dataset.ph;
     if (ph) { e.stopPropagation(); return showPhoto(photos.find((p) => String(p.id) === ph), { mainId: c.photo_id, cattleId: c.id }); }
@@ -733,7 +786,8 @@ async function route() {
   const [section, id] = path.split("/");
   $("#tabs").innerHTML = TABS.filter(([, , show]) => !show || show())
     .map(([k, l]) => `<a href="#${k}" class="${k === section ? "on" : ""}">${l}</a>`).join("");
-  view.onclick = null;
+  view.onclick = view.ontouchstart = view.ontouchend = document.onkeydown = null;
+  if (section !== "cattle" || !id) view.classList.remove("slide-next", "slide-prev");
   try {
     if (section === "cattle" && id) await cattleDetail(id);
     else if (section === "cattle") await cattleList(params);
