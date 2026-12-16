@@ -139,8 +139,8 @@ dialog form { padding: 18px; overflow-y: auto; max-height: calc(100vh - 24px); }
 .gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; cursor: zoom-in; display: block; background: var(--green-100); }
 .gallery figcaption { font-size: .75rem; color: var(--muted); margin-top: 2px; }
 .nowrap { white-space: nowrap; }
-dialog.pv { padding: 12px; width: min(900px, calc(100vw - 16px)); }
-dialog.pv img { display: block; width: 100%; max-height: calc(100vh - 160px); object-fit: contain; border-radius: 8px; background: #000; }
+dialog.pv { overflow-x: hidden; padding: 12px; width: min(900px, calc(100vw - 16px)); }
+dialog.pv img { display: block; width: 100%; height: max(160px, calc(100vh - 240px)); height: max(160px, calc(100dvh - 240px)); object-fit: contain; border-radius: 8px; background: #000; }
 dialog.pv p { margin: 8px 2px 0; color: var(--muted); }
 dialog.pv .dlg-actions { position: static; padding-bottom: 0; }
 input[type=file] { padding: 8px; }
@@ -152,6 +152,9 @@ input[type=file] { padding: 8px; }
 .pair figcaption { font-size: .8rem; color: var(--muted); margin-top: 4px; }
 .pair .nophoto div { aspect-ratio: 4 / 3; border: 2px dashed var(--border); border-radius: 8px; display: grid; place-items: center; text-align: center; color: var(--muted); font-size: .85rem; padding: 8px; }
 .pair-gain { margin: 8px 0 0; font-weight: 700; color: var(--green-800); }
+
+dialog.pv .browse-nav { justify-content: center; margin-top: 8px; }
+dialog.pv .browse-nav[hidden] { display: none; }
 
 /* Swiping between animals */
 .browse { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }

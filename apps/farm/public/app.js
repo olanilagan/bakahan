@@ -305,21 +305,45 @@ function pickPhotos(meta) {
   input.click();
 }
 
-function showPhoto(p, { mainId, cattleId } = {}) {
-  const dlg = $("#pv");
-  $("#pvImg").src = photoUrl(p.id);
-  $("#pvImg").alt = p.caption || "Photo";
-  $("#pvInfo").textContent = [p.caption, fmtDate(p.taken_on), (p.created_by || "").split("@")[0]].filter(Boolean).join(" · ");
-  const main = $("#pvMain");
-  main.hidden = !cattleId || p.id === mainId;
-  main.onclick = async () => { await api(`cattle/${cattleId}`, { method: "PUT", body: { photo_id: p.id } }); dlg.close(); toast("Main photo set"); route(); };
-  const del = $("#pvDel");
-  del.hidden = !isAdmin();
-  del.onclick = async () => {
-    if (!confirm("Delete this photo?")) return;
-    await api(`photos/${p.id}`, { method: "DELETE" }); dlg.close(); toast("Photo deleted"); route();
+// Opens one photo; swipe, the arrow buttons or the arrow keys move through the rest of the list.
+function showPhoto(list, id, { mainId, cattleId } = {}) {
+  const dlg = $("#pv"), img = $("#pvImg");
+  let at = list.findIndex((p) => String(p.id) === String(id));
+  if (at < 0) return;
+  const draw = (dir) => {
+    const p = list[at];
+    img.removeAttribute("src"); // don't leave the last photo up while this one loads
+    img.src = photoUrl(p.id);
+    img.alt = p.caption || "Photo";
+    img.classList.remove("slide-next", "slide-prev");
+    if (dir) { void img.offsetWidth; img.classList.add("slide-" + dir); }
+    $("#pvInfo").textContent = [p.tag, p.caption, fmtDate(p.taken_on), (p.created_by || "").split("@")[0]].filter(Boolean).join(" · ");
+    $("#pvNav").hidden = list.length < 2;
+    $("#pvCount").textContent = `${at + 1} of ${list.length}`;
+    $("#pvPrev").disabled = at === 0;
+    $("#pvNext").disabled = at === list.length - 1;
+    for (const near of [list[at + 1], list[at - 1]]) if (near) new Image().src = photoUrl(near.id); // so the next swipe is instant
+    const main = $("#pvMain");
+    main.hidden = !cattleId || p.id === mainId;
+    main.onclick = async () => { await api(`cattle/${cattleId}`, { method: "PUT", body: { photo_id: p.id } }); dlg.close(); toast("Main photo set"); route(); };
+    const del = $("#pvDel");
+    del.hidden = !isAdmin();
+    del.onclick = async () => {
+      if (!confirm("Delete this photo?")) return;
+      await api(`photos/${p.id}`, { method: "DELETE" }); dlg.close(); toast("Photo deleted"); route();
+    };
   };
+  const go = (dir) => {
+    const to = at + (dir === "next" ? 1 : -1);
+    if (to < 0 || to >= list.length) return;
+    at = to; draw(dir);
+  };
+  swipe(dlg, go);
+  $("#pvPrev").onclick = () => go("prev");
+  $("#pvNext").onclick = () => go("next");
+  dlg.onkeydown = (e) => { if (e.key === "ArrowRight") go("next"); if (e.key === "ArrowLeft") go("prev"); };
   $("#pvClose").onclick = () => dlg.close();
+  draw();
   dlg.showModal();
 }
 const recordMove = async (sign, feedId) => {
@@ -426,10 +450,10 @@ async function compare(params) {
     ${without ? `<p class="small muted">${without} animal${without === 1 ? " has" : "s have"} no photos yet.</p>` : ""}`;
   $("#st").value = status;
   $("#st").onchange = (e) => { location.hash = "compare" + (e.target.value === "all" ? "?status=all" : ""); };
-  const lookup = Object.fromEntries(cattle.flatMap((c) => [c.first, c.latest].filter(Boolean).map((p) => [p.id, p])));
+  const shown = cattle.flatMap((c) => [c.first, c.latest].filter(Boolean).map((p) => ({ ...p, tag: c.tag })));
   view.onclick = (e) => {
     const ph = e.target.closest("[data-ph]")?.dataset.ph;
-    if (ph) showPhoto(lookup[ph]);
+    if (ph) showPhoto(shown, ph);
   };
 }
 
@@ -487,26 +511,33 @@ function goAnimal(id, dir) {
   location.replace("#cattle/" + id); // replace, so Back goes to the list, not through every animal
 }
 
-// Swipe left or right anywhere on the page, except on things that scroll sideways or take input.
-function onSwipe(prev, next) {
+// Calls go("next") or go("prev") on a sideways swipe, except on things that scroll sideways or take input.
+function swipe(el, go) {
   let x0 = null, y0 = 0, t0 = 0;
-  view.ontouchstart = (e) => {
+  el.ontouchstart = (e) => {
     x0 = null;
-    if (e.touches.length !== 1 || e.target.closest(".scroll, .gallery, .mini, input, select, textarea, button")) return;
+    // Two fingers, or one finger on a zoomed-in page, means zooming or looking around
+    if (e.touches.length !== 1 || (window.visualViewport?.scale || 1) > 1.05) return;
+    if (e.target.closest(".scroll, .gallery, .mini, input, select, textarea, button")) return;
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
   };
-  view.ontouchend = (e) => {
+  el.ontouchend = (e) => {
     if (x0 == null) return;
     const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
     x0 = null;
     if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || Date.now() - t0 > 800) return;
-    if (dx < 0 && next) goAnimal(next, "next");
-    if (dx > 0 && prev) goAnimal(prev, "prev");
+    go(dx < 0 ? "next" : "prev");
   };
+}
+
+// Swipe between animals anywhere on the page
+function onSwipe(prev, next) {
+  const go = (dir) => { const id = dir === "next" ? next : prev; if (id) goAnimal(id, dir); };
+  swipe(view, go);
   document.onkeydown = (e) => {
     if (document.querySelector("dialog[open]") || e.target.closest("input, select, textarea")) return;
-    if (e.key === "ArrowRight" && next) goAnimal(next, "next");
-    if (e.key === "ArrowLeft" && prev) goAnimal(prev, "prev");
+    if (e.key === "ArrowRight") go("next");
+    if (e.key === "ArrowLeft") go("prev");
   };
 }
 
@@ -597,7 +628,7 @@ async function cattleDetail(id) {
   if (S.slide) { view.classList.remove("slide-next", "slide-prev"); void view.offsetWidth; view.classList.add("slide-" + S.slide); S.slide = null; }
   view.onclick = async (e) => {
     const ph = e.target.closest("[data-ph]")?.dataset.ph;
-    if (ph) { e.stopPropagation(); return showPhoto(photos.find((p) => String(p.id) === ph), { mainId: c.photo_id, cattleId: c.id }); }
+    if (ph) { e.stopPropagation(); return showPhoto(photos, ph, { mainId: c.photo_id, cattleId: c.id }); }
     const wph = e.target.closest("[data-wph]");
     if (wph) return pickPhotos({ cattle_id: c.id, log_kind: "weight", log_id: wph.dataset.wph, taken_on: wph.dataset.date });
     const dw = e.target.closest("[data-delw]")?.dataset.delw;
