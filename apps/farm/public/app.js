@@ -50,7 +50,7 @@ const STATUS = [["active", "Active"], ["sick", "Sick"], ["sold", "Sold"], ["dead
 const KIND = [["deworm", "Deworming"], ["vitamins", "Vitamins"], ["vaccine", "Vaccine"], ["treatment", "Treatment"], ["check", "Check-up"], ["other", "Other"]];
 const FEEDCAT = [["concentrate", "Concentrate"], ["forage", "Forage / grass"], ["silage", "Silage"], ["mineral", "Mineral / salt"], ["medicine", "Medicine"], ["other", "Other"]];
 const VIA = [["cash", "Cash"], ["bank", "BPI / bank"], ["gcash", "GCash"], ["other", "Others"]];
-const MONEYCAT = ["Capital", "Cattle purchase", "Cattle sale", "Feed", "Medicine", "Labor", "Infrastructure", "Equipment", "Transportation", "Land Lease", "Utilities", "Bank fees", "Other", "Uncategorised"];
+const MONEYCAT = ["Capital", "Interest", "Cattle purchase", "Cattle sale", "Feed", "Medicine", "Labor", "Infrastructure", "Equipment", "Transportation", "Land Lease", "Utilities", "Bank fees", "Other", "Uncategorised"];
 const VIANAME = { bank: "BPI / bank", cash: "Cash", gcash: "GCash", other: "Others" };
 
 const penOpts = () => [["", "—"], ...S.pens.filter((p) => !p.archived).map((p) => [p.id, p.name])];
