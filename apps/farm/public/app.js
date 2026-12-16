@@ -740,6 +740,40 @@ function pieHtml(cats, total) {
     <p class="small muted" id="pieNote" aria-live="polite">Tap a slice for its amount</p></div>`;
 }
 
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const tidy = (s) => String(s ?? "").toLowerCase().replace(/(\d),(?=\d{3})/g, "$1").replace(/[₱#]/g, " ");
+
+// Everything about an entry that can be searched, as one line of text
+function moneyText(r) {
+  const [y, m, d] = r.date.split("-").map(Number);
+  const full = MONTHS[m - 1], short = full.slice(0, 3);
+  const amounts = [r.amount_in, r.amount_out].filter(Boolean).map((v) => `${v} ${v.toFixed(2)}`);
+  return tidy([r.description, r.category, VIANAME[r.via] || r.via, r.notes, ...amounts, r.date,
+    `${short} ${d} ${y}`, `${full} ${d} ${y}`, `${d} ${short} ${y}`, `${d} ${full} ${y}`, `${m}/${d}/${y}`].join(" | "));
+}
+
+// Returns a test for one search. Every word must match. A number matches from its first digit, so 925
+// finds 9,250 but not 1,925, and leading zeros don't matter. "dec 12" and "12/6" are read as dates.
+function moneySearch(q) {
+  const mon = MONTHS.map((x) => `${x}|${x.slice(0, 3)}`).join("|");
+  const words = tidy(q).match(new RegExp(`(?:${mon})\\s+\\d{1,2}(?!\\d)|\\d{1,2}\\s+(?:${mon})(?![a-z])|\\S+`, "g")) || [];
+  const tests = words.map((w) => {
+    const safe = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, " ");
+    if (/^\d[\d.]*$/.test(w)) return new RegExp(`(?:^|[^\\d.])0*${safe.replace(/^0+(?=\d)/, "")}`);
+    if (/^\d{1,2}\/\d{1,2}(\/\d{4})?$/.test(w)) return new RegExp(`(?:^|\\D)0?${w.split("/").map((n) => Number(n)).join("\\/0?")}(?!\\d)`);
+    if (/^[a-z]+ \d+$|^\d+ [a-z]+$/.test(w)) return new RegExp(`(?:^|[^a-z\\d])${safe.replace(/\b0+(?=\d)/, "")}(?!\\d)`);
+    return { test: (t) => t.includes(w) };
+  });
+  return (text) => tests.every((t) => t.test(text));
+}
+
+const entryHtml = (r, withNotes) => `
+  <li class="row" data-id="${r.id}"><span class="main"><span class="title">${esc(r.description)}</span>
+    <div class="sub">${fmtDate(r.date)} · ${esc(r.category)}${r.via ? " · " + esc(VIANAME[r.via] || r.via) : ""}</div>
+    ${withNotes && r.notes ? `<div class="sub">${esc(r.notes)}</div>` : ""}</span>
+    <span class="right">${r.category === "Transfer" ? `<span class="muted">${r.amount_in ? "+" + peso(r.amount_in) : "−" + peso(r.amount_out)}</span>` :
+      `${r.amount_in ? `<b class="in">+${peso(r.amount_in)}</b>` : ""}${r.amount_out ? `<b class="out">−${peso(r.amount_out)}</b>` : ""}`}</span></li>`;
+
 async function money(params) {
   if (!isAdmin()) { view.innerHTML = `<p class="empty">Only admins can see money.</p>`; return; }
   const isDate = (s) => /^20\d{2}-\d{2}-\d{2}$/.test(s || "");
@@ -756,7 +790,8 @@ async function money(params) {
   const total = balances.reduce((a, b) => a + b.balance, 0);
   view.innerHTML = `
     <div class="head"><h1>Money</h1><span><button class="btn ghost small" id="xfer">Transfer</button> <button class="btn small" id="add">Add entry</button></span></div>
-    <section class="card"><h2>Balances now</h2><table>${balances.map((b) =>
+    <div class="filters"><input type="search" id="q" placeholder="Search all entries" aria-label="Search all entries by item, notes, receipt number, date or amount" value="${esc(params.get("q") || "")}" autocomplete="off" enterkeyhint="search"></div>
+    <div id="browse"><section class="card"><h2>Balances now</h2><table>${balances.map((b) =>
       `<tr><td>${esc(VIANAME[b.via] || b.via)}</td><td class="num">${peso(b.balance)}</td></tr>`).join("")}
       <tr><th>Total</th><th class="num">${peso(total)}</th></tr></table></section>
     <form class="range" id="range">
@@ -771,12 +806,37 @@ async function money(params) {
     </div>
     ${cats.length ? `<section class="card"><h2>Spending by category</h2><div class="spend">${pieHtml(cats, spent)}<table>${cats
       .map(([k, v]) => `<tr><td><i class="dot" style="background:${catColor(k)}"></i>${esc(k)}</td><td class="num">${peso(v)}</td><td class="num muted">${pct(v, spent)}</td></tr>`).join("")}</table></div></section>` : ""}
-    <section class="card"><h2>Entries</h2>${rows.length ? `<ul class="list">${rows.map((r) => `
-      <li class="row" data-id="${r.id}"><span class="main"><span class="title">${esc(r.description)}</span>
-        <div class="sub">${fmtDate(r.date)} · ${esc(r.category)}${r.via ? " · " + esc(VIANAME[r.via] || r.via) : ""}</div></span>
-        <span class="right">${r.category === "Transfer" ? `<span class="muted">${r.amount_in ? "+" + peso(r.amount_in) : "−" + peso(r.amount_out)}</span>` :
-          `${r.amount_in ? `<b class="in">+${peso(r.amount_in)}</b>` : ""}${r.amount_out ? `<b class="out">−${peso(r.amount_out)}</b>` : ""}`}</span></li>`).join("")}</ul>`
-      : `<p class="muted">Nothing between these dates.</p>`}</section>`;
+    <section class="card"><h2>Entries</h2>${rows.length ? `<ul class="list">${rows.map((r) => entryHtml(r)).join("")}</ul>`
+      : `<p class="muted">Nothing between these dates.</p>`}</section></div>
+    <section class="card" id="found" hidden></section>`;
+  let all = null; // every entry, fetched on the first search
+  const search = async () => {
+    const q = $("#q").value.trim();
+    // Kept in the address so the search is still there after editing an entry
+    const p = new URLSearchParams(location.hash.split("?")[1] || "");
+    if (q) p.set("q", q); else p.delete("q");
+    history.replaceState(null, "", "#money" + (String(p) ? "?" + p : ""));
+    $("#browse").hidden = !!q;
+    $("#found").hidden = !q;
+    if (!q) return;
+    if (!all) {
+      $("#found").innerHTML = `<p class="muted">Searching…</p>`;
+      try { all = (await api("money")).map((r) => ({ ...r, text: moneyText(r) })); }
+      catch (e) { if ($("#found")) $("#found").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+      return $("#q") && search(); // the box may have changed while loading
+    }
+    const match = moneySearch(q);
+    const hits = all.filter((r) => match(r.text));
+    const sum = (k) => hits.reduce((a, r) => a + (r.category === "Transfer" ? 0 : r[k] || 0), 0);
+    const totals = [["amount_out", "out"], ["amount_in", "in"]].filter(([k]) => sum(k)).map(([k, l]) => `${peso(sum(k))} ${l}`).join(", ");
+    $("#found").innerHTML = hits.length ? `<h2>${hits.length} ${hits.length === 1 ? "entry" : "entries"}, all dates</h2>
+      ${totals ? `<p class="muted">${totals}</p>` : ""}
+      <ul class="list">${hits.slice(0, 200).map((r) => entryHtml(r, true)).join("")}</ul>
+      ${hits.length > 200 ? `<p class="muted">Showing the newest 200. Add another word to narrow it down.</p>` : ""}`
+      : `<p class="muted">Nothing found. Try fewer words, or just the receipt number or amount.</p>`;
+  };
+  $("#q").oninput = search;
+  if ($("#q").value) search();
   $("#range").onsubmit = (e) => {
     e.preventDefault();
     const [a, b] = [$("#from").value, $("#to").value].sort(); // works whichever way round they were picked
@@ -799,7 +859,7 @@ async function money(params) {
     const slice = e.target.closest("[data-slice]");
     if (slice) { $("#pieNote").textContent = slice.dataset.slice; return; }
     const id = e.target.closest("[data-id]")?.dataset.id;
-    if (id) edit("money", moneyFields(), "Edit entry", rows.find((r) => String(r.id) === id));
+    if (id) edit("money", moneyFields(), "Edit entry", (all || rows).find((r) => String(r.id) === id));
   };
 }
 
