@@ -675,36 +675,82 @@ async function feedDetail(id) {
   };
 }
 
+// Same day last month, or that month's last day when it is shorter.
+function monthBefore(ymd) {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 2, Math.min(d, last))).toISOString().slice(0, 10);
+}
+
+// Each category keeps its colour whatever the dates. The rest share one grey "Other" slice.
+const CATCOLOR = {
+  Infrastructure: "#257de0", Labor: "#f47230", Feed: "#00b894", Transportation: "#f2a600",
+  Medicine: "#ee7fac", "Land Lease": "#008a17", Equipment: "#6a4ce2", "Cattle purchase": "#ec4647",
+};
+const GREY = "#8d938c";
+const catColor = (k) => (Object.hasOwn(CATCOLOR, k) ? CATCOLOR[k] : GREY);
+const pct = (v, total) => { const p = v / total * 100; return p < 1 ? "<1%" : Math.round(p) + "%"; };
+
+// cats: [[category, amount], ...], biggest first
+function pieHtml(cats, total) {
+  const slices = cats.filter(([k]) => catColor(k) !== GREY);
+  const rest = cats.filter(([k]) => catColor(k) === GREY);
+  if (rest.length) slices.push([rest.length === 1 ? rest[0][0] : "Other", rest.reduce((a, [, v]) => a + v, 0)]);
+  let at = 0;
+  const point = (t) => `${(Math.sin(t * 2 * Math.PI) * 98).toFixed(2)} ${(-Math.cos(t * 2 * Math.PI) * 98).toFixed(2)}`;
+  const shapes = slices.map(([k, v]) => {
+    const share = v / total, a = at, b = at += share;
+    const label = `${k}: ${peso(v)}, ${pct(v, total)}`;
+    const attrs = `fill="${catColor(k)}" data-slice="${esc(label)}"`;
+    return (share > 0.9999 ? `<circle r="98" ${attrs}>` : `<path d="M0 0L${point(a)}A98 98 0 ${share > 0.5 ? 1 : 0} 1 ${point(b)}Z" ${attrs}>`)
+      + `<title>${esc(label)}</title></${share > 0.9999 ? "circle" : "path"}>`;
+  });
+  return `<div class="pie"><svg viewBox="-100 -100 200 200" role="img" aria-label="Pie chart of spending by category. The table has the same figures.">${shapes.join("")}</svg>
+    <p class="small muted" id="pieNote" aria-live="polite">Tap a slice for its amount</p></div>`;
+}
+
 async function money(params) {
   if (!isAdmin()) { view.innerHTML = `<p class="empty">Only admins can see money.</p>`; return; }
-  const month = params.get("m") || today().slice(0, 7);
-  const [rows, balances] = await Promise.all([api("money?month=" + month), api("money/balances")]);
+  const isDate = (s) => /^20\d{2}-\d{2}-\d{2}$/.test(s || "");
+  const to = isDate(params.get("to")) ? params.get("to") : today();
+  const from = isDate(params.get("from")) ? params.get("from") : monthBefore(to);
+  const [rows, balances] = await Promise.all([api(`money?from=${from}&to=${to}`), api("money/balances")]);
   const real = rows.filter((r) => r.category !== "Transfer"); // transfers move money, they aren't in or out
   const tin = real.reduce((a, r) => a + (r.amount_in || 0), 0);
   const tout = real.reduce((a, r) => a + (r.amount_out || 0), 0);
   const byCat = {};
   for (const r of real) byCat[r.category] = (byCat[r.category] || 0) + (r.amount_out || 0);
+  const cats = Object.entries(byCat).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const spent = cats.reduce((a, [, v]) => a + v, 0);
   const total = balances.reduce((a, b) => a + b.balance, 0);
   view.innerHTML = `
     <div class="head"><h1>Money</h1><span><button class="btn ghost small" id="xfer">Transfer</button> <button class="btn small" id="add">Add entry</button></span></div>
     <section class="card"><h2>Balances now</h2><table>${balances.map((b) =>
       `<tr><td>${esc(VIANAME[b.via] || b.via)}</td><td class="num">${peso(b.balance)}</td></tr>`).join("")}
       <tr><th>Total</th><th class="num">${peso(total)}</th></tr></table></section>
-    <div class="filters"><input type="month" id="m" value="${esc(month)}"></div>
+    <form class="range" id="range">
+      <label class="f"><span>From</span><input type="date" id="from" value="${esc(from)}" required></label>
+      <label class="f"><span>To</span><input type="date" id="to" value="${esc(to)}" required></label>
+      <button class="btn">Show</button>
+    </form>
     <div class="grid">
       <div class="stat"><b class="in">${peso(tin)}</b><span>money in</span></div>
       <div class="stat"><b class="out">${peso(tout)}</b><span>money out</span></div>
       <div class="stat"><b>${peso(tin - tout)}</b><span>net</span></div>
     </div>
-    ${Object.keys(byCat).length ? `<section class="card"><h2>Spending by category</h2><table>${Object.entries(byCat).filter(([, v]) => v).sort((a, b) => b[1] - a[1])
-      .map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${peso(v)}</td></tr>`).join("")}</table></section>` : ""}
+    ${cats.length ? `<section class="card"><h2>Spending by category</h2><div class="spend">${pieHtml(cats, spent)}<table>${cats
+      .map(([k, v]) => `<tr><td><i class="dot" style="background:${catColor(k)}"></i>${esc(k)}</td><td class="num">${peso(v)}</td><td class="num muted">${pct(v, spent)}</td></tr>`).join("")}</table></div></section>` : ""}
     <section class="card"><h2>Entries</h2>${rows.length ? `<ul class="list">${rows.map((r) => `
       <li class="row" data-id="${r.id}"><span class="main"><span class="title">${esc(r.description)}</span>
         <div class="sub">${fmtDate(r.date)} · ${esc(r.category)}${r.via ? " · " + esc(VIANAME[r.via] || r.via) : ""}</div></span>
         <span class="right">${r.category === "Transfer" ? `<span class="muted">${r.amount_in ? "+" + peso(r.amount_in) : "−" + peso(r.amount_out)}</span>` :
           `${r.amount_in ? `<b class="in">+${peso(r.amount_in)}</b>` : ""}${r.amount_out ? `<b class="out">−${peso(r.amount_out)}</b>` : ""}`}</span></li>`).join("")}</ul>`
-      : `<p class="muted">Nothing for this month.</p>`}</section>`;
-  $("#m").onchange = (e) => { location.hash = "money?m=" + e.target.value; };
+      : `<p class="muted">Nothing between these dates.</p>`}</section>`;
+  $("#range").onsubmit = (e) => {
+    e.preventDefault();
+    const [a, b] = [$("#from").value, $("#to").value].sort(); // works whichever way round they were picked
+    location.hash = `money?from=${a}&to=${b}`;
+  };
   $("#add").onclick = () => add("money", moneyFields(), "Add money entry");
   $("#xfer").onclick = () => openForm({
     title: "Transfer between accounts",
@@ -719,6 +765,8 @@ async function money(params) {
     onSave: (d) => api("money/transfer", { method: "POST", body: d }),
   });
   view.onclick = (e) => {
+    const slice = e.target.closest("[data-slice]");
+    if (slice) { $("#pieNote").textContent = slice.dataset.slice; return; }
     const id = e.target.closest("[data-id]")?.dataset.id;
     if (id) edit("money", moneyFields(), "Edit entry", rows.find((r) => String(r.id) === id));
   };

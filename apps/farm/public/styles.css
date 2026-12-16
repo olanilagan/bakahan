@@ -162,3 +162,15 @@ input[type=file] { padding: 8px; }
 @keyframes slide-next { from { transform: translateX(36px); opacity: .4; } to { transform: none; opacity: 1; } }
 @keyframes slide-prev { from { transform: translateX(-36px); opacity: .4; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .slide-next, .slide-prev { animation: none; } }
+
+/* money: date range and spending pie */
+.range { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 12px; }
+.range .f { margin: 0; min-width: 0; }
+.range input { min-width: 0; padding: 10px 8px; }
+.spend { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: center; }
+.pie { text-align: center; }
+.pie svg { width: min(220px, 100%); display: block; margin: 0 auto; }
+.pie [data-slice] { stroke: var(--card); stroke-width: 2; cursor: pointer; }
+.pie [data-slice]:hover { opacity: .85; }
+.pie p { margin: 8px 0 0; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; }

@@ -11,7 +11,8 @@
 const ROLES = { staff: 1, admin: 2 };
 
 // Column rules: t = text (max length), int, num, date, enum. `secret` columns are hidden
-// from staff on read and ignored from them on write.
+// from staff on read and ignored from them on write. `blank` is stored when the field is left empty,
+// for columns the database won't accept as null.
 const T = (max = 200) => ({ type: "text", max });
 const DATE = { type: "date" };
 const INT = { type: "int" };
@@ -56,7 +57,7 @@ const RESOURCES = {
     required: ["name"],
     cols: {
       name: T(80), category: ENUM("concentrate", "forage", "silage", "mineral", "medicine", "other"),
-      unit: T(20), reorder_at: NUM, supplier: T(120), cost_per_unit: { ...NUM, secret: true },
+      unit: { ...T(20), blank: "kg" }, reorder_at: NUM, supplier: T(120), cost_per_unit: { ...NUM, secret: true },
       location: T(80), stored_on: DATE, expires_on: DATE, quality: T(60), notes: T(1000), archived: ENUM(0, 1),
     },
   },
@@ -69,7 +70,7 @@ const RESOURCES = {
     read: "admin", write: "admin", del: "admin",
     required: ["date", "description", "category"],
     cols: {
-      date: DATE, description: T(200), category: T(40), amount_in: NUM, amount_out: NUM,
+      date: DATE, description: T(200), category: T(40), amount_in: { ...NUM, blank: 0 }, amount_out: { ...NUM, blank: 0 },
       via: ENUM("cash", "bank", "gcash", "other"), notes: T(1000),
     },
   },
@@ -216,6 +217,7 @@ async function api(request, env, url, me) {
   if (m === "POST" && !id) {
     if (!can(me, res.write)) throw new HttpError(403, "forbidden");
     const row = clean(res, await body(request), me, true);
+    if (table === "money" && !row.amount_in && !row.amount_out) throw new HttpError(400, "missing_amount");
     const cols = Object.keys(row);
     const r = await db.prepare(
       `INSERT INTO ${table} (${cols.join(", ")}, created_by) VALUES (${cols.map(() => "?").join(", ")}, ?)`
@@ -306,10 +308,16 @@ async function list(db, me, table, url) {
       `SELECT w.*, c.tag FROM weights w JOIN cattle c ON c.id = w.cattle_id ORDER BY w.date DESC, w.id DESC LIMIT 300`
     ).all());
   } else if (table === "money") {
-    const month = q.get("month"); // YYYY-MM
-    const sql = `SELECT * FROM money ${month && /^\d{4}-\d{2}$/.test(month) ? "WHERE substr(date,1,7) = ?" : ""}
-      ORDER BY date DESC, id DESC LIMIT 1000`;
-    ({ results: rows } = await (month && /^\d{4}-\d{2}$/.test(month) ? db.prepare(sql).bind(month) : db.prepare(sql)).all());
+    // Optional from/to dates (inclusive), or month=YYYY-MM.
+    const month = q.get("month");
+    const where = [], args = [];
+    if (month && /^\d{4}-\d{2}$/.test(month)) { where.push("substr(date,1,7) = ?"); args.push(month); }
+    const from = coerce("from", DATE, q.get("from")), to = coerce("to", DATE, q.get("to"));
+    if (from) { where.push("date >= ?"); args.push(from); }
+    if (to) { where.push("date <= ?"); args.push(to); }
+    ({ results: rows } = await db.prepare(
+      `SELECT * FROM money ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY date DESC, id DESC LIMIT 5000`
+    ).bind(...args).all());
   }
   return rows.map((r) => redact(RESOURCES[table], r, me));
 }
@@ -488,7 +496,7 @@ function clean(res, input, me, creating) {
   for (const [col, rule] of Object.entries(res.cols)) {
     if (!(col in input)) continue;
     if (rule.secret && !can(me, "admin")) continue;
-    out[col] = coerce(col, rule, input[col]);
+    out[col] = coerce(col, rule, input[col]) ?? rule.blank ?? null;
   }
   for (const col of res.required) {
     const missing = out[col] == null || out[col] === "";
