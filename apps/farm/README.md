@@ -1,6 +1,6 @@
 # Bakahan farm tracker
 
-The private day-to-day tracker for the farm, at https://farm.bakahan.com. It records cattle, weights, treatments, pens, feeds and silage stock, and money. It also has a calendar, messages on the home screen, and phone notifications. It's separate from the public site: it has its own Worker (`farm`), its own D1 database (`farm`) and its own Cloudflare Access application.
+The private day-to-day tracker for the farm, at https://farm.bakahan.com. It records cattle, weights, treatments, pens, feeds and silage stock, and money. It also has a calendar, messages from admins, and phone notifications. It's separate from the public site: it has its own Worker (`farm`), its own D1 database (`farm`) and its own Cloudflare Access application.
 
 ## Who can get in
 The app checks two things before letting anyone in:

@@ -181,7 +181,7 @@ dialog.pv .browse-nav[hidden] { display: none; }
 #browse[hidden], #found[hidden] { display: none; }
 #found .row .sub { overflow-wrap: anywhere; }
 
-/* messages on the home screen */
+/* messages from admins */
 .banner { background: var(--straw-100); border: 1px solid var(--straw); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
 .banner.urgent { background: var(--red-100); border-color: var(--red); }
 .banner.urgent b { color: var(--red); }
@@ -200,3 +200,5 @@ a.btn { text-decoration: none; text-align: center; }
 .cal button.now { border-color: var(--green-800); font-weight: 700; }
 .cal button[aria-pressed=true] { background: var(--green-800); color: #fff; }
 .cal button[aria-pressed=true] i { color: #fff; }
+
+.herd { margin: 0 0 12px; }

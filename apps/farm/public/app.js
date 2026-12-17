@@ -395,50 +395,22 @@ const recordMove = async (sign, feedId) => {
 };
 
 // ---------------------------------------------------------------- screens
-async function home() {
-  const s = await api("summary");
-  const alerts = [];
-  for (const f of s.lowStock) alerts.push(`<li class="row" data-go="feeds/${f.id}"><span class="main"><span class="title">${esc(f.name)}</span><span class="sub"> is low: ${num(f.on_hand, 1)} ${esc(f.unit)} left</span></span><span class="tag low">Low stock</span></li>`);
-  for (const f of s.expiring) alerts.push(`<li class="row" data-go="feeds/${f.id}"><span class="main"><span class="title">${esc(f.name)}</span><span class="sub"> use by ${fmtDate(f.expires_on)}</span></span><span class="tag warn">Use soon</span></li>`);
-  if (s.counts.sick) alerts.push(`<li class="row" data-go="cattle?status=sick"><span class="main"><span class="title">${s.counts.sick} sick</span></span><span class="tag sick">Check</span></li>`);
-  if (s.dueWeigh.length) alerts.push(`<li class="row" data-go="cattle"><span class="main"><span class="title">${s.dueWeigh.length} not weighed in 30 days</span><span class="sub"> ${s.dueWeigh.slice(0, 6).map((c) => esc(c.tag)).join(", ")}${s.dueWeigh.length > 6 ? "…" : ""}</span></span><span class="tag warn">Weigh</span></li>`);
+// Messages from admins. Shown on Cattle, which is the first screen, and on More.
+const bannersHtml = (list) => list.map((b) => `<div class="banner ${b.level === "urgent" ? "urgent" : ""}" ${isAdmin() ? `data-b="${b.id}"` : ""}>
+  ${b.level === "urgent" ? "<b>Urgent</b>" : ""}<p>${esc(b.message)}</p>
+  <span class="small">${esc((b.created_by || "").split("@")[0])}${b.show_until ? ` · until ${fmtDate(b.show_until)}` : ""}${isAdmin() ? " · tap to edit" : ""}</span></div>`).join("");
+function bannerTap(e, list) {
+  const id = e.target.closest("[data-b]")?.dataset.b;
+  if (id) edit("banners", bannerFields(), "Edit message", list.find((b) => String(b.id) === id));
+}
 
-  view.innerHTML = `
-    ${s.banners.map((b) => `<div class="banner ${b.level === "urgent" ? "urgent" : ""}" ${isAdmin() ? `data-b="${b.id}"` : ""}>
-      ${b.level === "urgent" ? "<b>Urgent</b>" : ""}<p>${esc(b.message)}</p>
-      <span class="small">${esc((b.created_by || "").split("@")[0])}${b.show_until ? ` · until ${fmtDate(b.show_until)}` : ""}${isAdmin() ? " · tap to edit" : ""}</span></div>`).join("")}
-    <div class="grid">
-      <div class="stat"><b>${s.head}</b><span>head on the farm</span></div>
-      <div class="stat"><b>${s.counts.sick || 0}</b><span>sick</span></div>
-      <div class="stat"><b>${s.counts.sold || 0}</b><span>sold</span></div>
-    </div>
-    <div class="actions">
-      <button class="btn" data-act="weigh">Record weight</button>
-      <button class="btn" data-act="health">Record treatment</button>
-      <button class="btn ghost" data-act="used">Feed used</button>
-      <button class="btn ghost" data-act="received">Feed received</button>
-      ${isAdmin() ? `<button class="btn ghost" data-act="banner">Post a message</button>` : ""}
-    </div>
-    ${s.events.length ? `<section class="card"><h2>Coming up</h2><ul class="list">${s.events.map(eventHtml).join("")}</ul></section>` : ""}
-    ${alerts.length ? `<section class="card"><h2>Needs attention</h2><ul class="list">${alerts.join("")}</ul></section>` : ""}
-    ${s.money ? `<section class="card"><h2>Money by month</h2>${s.money.length ? `<div class="scroll"><table><tr><th>Month</th><th class="num">In</th><th class="num">Out</th><th class="num">Net</th></tr>${s.money.map((m) =>
-      `<tr><td>${esc(m.month)}</td><td class="num in">${peso(m.money_in)}</td><td class="num out">${peso(m.money_out)}</td><td class="num">${peso(m.money_in - m.money_out)}</td></tr>`).join("")}</table></div>` : `<p class="muted">Nothing recorded yet.</p>`}</section>` : ""}
-    <section class="card"><h2>Latest entries</h2>${s.recent.length ? `<ul class="list">${s.recent.map((r) =>
-      `<li class="row" style="cursor:default"><span class="main"><span class="title">${esc(r.text)}</span><div class="sub">${fmtDate(r.date)} · ${esc(cap(r.kind))} · ${esc((r.created_by || "").split("@")[0])}</div></span></li>`).join("")}</ul>` : `<p class="muted">Nothing recorded yet. Start by adding your pens and cattle.</p>`}</section>`;
-  view.onclick = (e) => {
-    const a = e.target.closest("[data-act]")?.dataset.act;
-    if (a === "weigh") recordWeight();
-    if (a === "health") recordHealth();
-    if (a === "used") recordMove(-1);
-    if (a === "received") recordMove(1);
-    if (a === "banner") postBanner();
-    const bid = e.target.closest("[data-b]")?.dataset.b;
-    if (bid) edit("banners", bannerFields(), "Edit message", s.banners.find((b) => String(b.id) === bid));
-    const ev = e.target.closest("[data-ev]")?.dataset.ev;
-    if (ev) editEvent(s.events.find((x) => String(x.id) === ev));
-    const go = e.target.closest("[data-go]")?.dataset.go;
-    if (go) location.hash = go;
-  };
+// One line for the top of the Cattle screen, about the animals on the farm
+function herdText(cattle, now) {
+  const here = cattle.filter((c) => c.status === "active" || c.status === "sick");
+  if (!here.length) return "";
+  const sick = here.filter((c) => c.status === "sick").length;
+  const due = here.filter((c) => !c.last_weighed || daysBetween(c.last_weighed, now) > 30).length;
+  return [`${here.length} on the farm`, sick ? `${sick} sick` : "", due ? `${due} not weighed in 30 days` : "all weighed in the last 30 days"].filter(Boolean).join(" · ");
 }
 
 function adg(c) {
@@ -504,10 +476,14 @@ async function compare(params) {
 }
 
 async function cattleList(params) {
-  await needLists("cattle", "pens");
+  const [banners] = await Promise.all([api("banners"), needLists("cattle", "pens")]);
   const status = params.get("status") || "here";
+  const herd = herdText(S.cattle, today());
   view.innerHTML = `
+    ${bannersHtml(banners)}
     <div class="head"><h1>Cattle</h1><span><a class="btn ghost small" href="#compare">Before and now</a> <button class="btn small" id="add">Add animal</button></span></div>
+    ${herd ? `<p class="muted herd">${esc(herd)}</p>` : ""}
+    <div class="actions"><button class="btn" id="weigh">Record weight</button><button class="btn ghost" id="treat">Record treatment</button></div>
     <div class="filters">
       <input id="q" type="search" placeholder="Search tag, name, breed, pen">
       <select id="st">
@@ -540,6 +516,9 @@ async function cattleList(params) {
   $("#st").onchange = draw;
   $("#rows").onclick = (e) => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) location.hash = "cattle/" + id; };
   $("#add").onclick = () => add("cattle", cattleFields(), "Add animal");
+  $("#weigh").onclick = () => recordWeight();
+  $("#treat").onclick = () => recordHealth();
+  view.onclick = (e) => bannerTap(e, banners);
   draw();
 }
 
@@ -712,9 +691,10 @@ async function feeds() {
     </div>
     <section class="card"><ul class="list">${S.feeds.length ? S.feeds.map((f) => {
       const low = f.reorder_at != null && f.on_hand <= f.reorder_at;
+      const soon = f.expires_on && daysBetween(today(), f.expires_on) <= 14;
       return `<li class="row" data-id="${f.id}"><span class="main"><span class="title">${esc(f.name)}</span>
         <div class="sub">${[FEEDCAT.find(([k]) => k === f.category)?.[1], f.supplier, f.expires_on ? "use by " + fmtDate(f.expires_on) : ""].filter(Boolean).map(esc).join(" · ")}</div></span>
-        <span class="right"><b>${num(f.on_hand, 1)}</b> ${esc(f.unit)}<div>${f.archived ? `<span class="tag archived">Archived</span>` : low ? `<span class="tag low">Low</span>` : ""}</div></span></li>`;
+        <span class="right"><b>${num(f.on_hand, 1)}</b> ${esc(f.unit)}<div>${f.archived ? `<span class="tag archived">Archived</span>` : (low ? `<span class="tag low">Low</span> ` : "") + (soon ? `<span class="tag warn">Use soon</span>` : "")}</div></span></li>`;
     }).join("") : `<li class="empty">No feeds yet. Add what you keep in stock, like concentrate, rice bran, silage or minerals.</li>`}</ul></section>`;
   $("#add").onclick = () => add("feeds", feedFields(), "Add feed");
   $("#used").onclick = () => recordMove(-1);
@@ -825,7 +805,7 @@ async function money(params) {
   const isDate = (s) => /^20\d{2}-\d{2}-\d{2}$/.test(s || "");
   const to = isDate(params.get("to")) ? params.get("to") : today();
   const from = isDate(params.get("from")) ? params.get("from") : monthBefore(to);
-  const [rows, balances] = await Promise.all([api(`money?from=${from}&to=${to}`), api("money/balances")]);
+  const [rows, balances, { money: months }] = await Promise.all([api(`money?from=${from}&to=${to}`), api("money/balances"), api("summary")]);
   const real = rows.filter((r) => r.category !== "Transfer"); // transfers move money, they aren't in or out
   const tin = real.reduce((a, r) => a + (r.amount_in || 0), 0);
   const tout = real.reduce((a, r) => a + (r.amount_out || 0), 0);
@@ -853,7 +833,9 @@ async function money(params) {
     ${cats.length ? `<section class="card"><h2>Spending by category</h2><div class="spend">${pieHtml(cats, spent)}<table>${cats
       .map(([k, v]) => `<tr><td><i class="dot" style="background:${catColor(k)}"></i>${esc(k)}</td><td class="num">${peso(v)}</td><td class="num muted">${pct(v, spent)}</td></tr>`).join("")}</table></div></section>` : ""}
     <section class="card"><h2>Entries</h2>${rows.length ? `<ul class="list">${rows.map((r) => entryHtml(r)).join("")}</ul>`
-      : `<p class="muted">Nothing between these dates.</p>`}</section></div>
+      : `<p class="muted">Nothing between these dates.</p>`}</section>
+    ${months?.length ? `<section class="card"><h2>By month</h2><div class="scroll"><table><tr><th>Month</th><th class="num">In</th><th class="num">Out</th><th class="num">Net</th></tr>${months.map((m) =>
+      `<tr><td>${esc(m.month)}</td><td class="num in">${peso(m.money_in)}</td><td class="num out">${peso(m.money_out)}</td><td class="num">${peso(m.money_in - m.money_out)}</td></tr>`).join("")}</table></div></section>` : ""}</div>
     <section class="card" id="found" hidden></section>`;
   let all = null; // every entry, fetched on the first search
   const search = async () => {
@@ -1032,11 +1014,14 @@ async function drawPush(note = "") {
 }
 
 async function more() {
-  const [health, members] = await Promise.all([api("health"), isAdmin() ? api("members") : null]);
+  const [health, members, sum] = await Promise.all([api("health"), isAdmin() ? api("members") : null, api("summary")]);
   await needLists("cattle", "pens");
   view.innerHTML = `
     <h1>More</h1>
-    <section class="card"><h2>Calendar</h2><p class="muted">Vet visits, planting, harvest and other key dates.</p>
+    ${bannersHtml(sum.banners)}
+    ${isAdmin() ? `<div class="actions"><button class="btn ghost" id="post">Post a message</button></div>` : ""}
+    <section class="card"><h2>Calendar</h2>${sum.events.length ? `<p class="muted">In the next 7 days</p><ul class="list" style="margin-bottom:12px">${sum.events.map(eventHtml).join("")}</ul>`
+      : `<p class="muted">Nothing in the next 7 days.</p>`}
       <div class="actions"><a class="btn small" href="#calendar">Open calendar</a></div></section>
     <section class="card"><h2>Notifications</h2><div id="push"><p class="muted">Loading…</p></div></section>
     <section class="card"><h2>Treatments log</h2>
@@ -1051,10 +1036,13 @@ async function more() {
       <ul class="list">${members.map((m) => `<li class="row" data-m="${esc(m.email)}"><span class="main"><span class="title">${esc(m.name || m.email)}</span>
         <div class="sub">${esc(m.email)}${m.self ? " · you" : ""}</div></span><span class="right"><span class="tag ${m.active ? "" : "archived"}">${m.active ? cap(m.role) : "Removed"}</span></span></li>`).join("")}</ul>
       <div class="actions" style="margin-top:12px"><button class="btn small" id="addm">Add person</button></div></section>` : ""}
+    ${sum.recent.length ? `<section class="card"><h2>Latest entries</h2><ul class="list">${sum.recent.map((x) =>
+      `<li class="row" style="cursor:default"><span class="main"><span class="title">${esc(x.text)}</span><div class="sub">${fmtDate(x.date)} · ${esc(cap(x.kind))} · ${esc((x.created_by || "").split("@")[0])}</div></span></li>`).join("")}</ul></section>` : ""}
     <section class="card"><h2>Account</h2><p class="muted">Signed in as ${esc(S.me.name ? S.me.name + " · " : "")}${esc(S.me.email)} (${esc(cap(S.me.role))}).</p>
       <div class="actions"><button class="btn small" id="myname">Edit my name</button>
       <a class="btn ghost" href="/cdn-cgi/access/logout">Sign out</a></div></section>`;
   drawPush().catch((e) => { if ($("#push")) $("#push").innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+  if ($("#post")) $("#post").onclick = postBanner;
   $("#h").onclick = () => recordHealth();
   const editMyName = () => openForm({
     title: "Your name",
@@ -1077,6 +1065,9 @@ async function more() {
     $("#addm").onclick = () => openForm({ title: "Add person", fields: memberFields(), onSave: saveMember });
   }
   view.onclick = (e) => {
+    bannerTap(e, sum.banners);
+    const ev = e.target.closest("[data-ev]")?.dataset.ev;
+    if (ev) editEvent(sum.events.find((x) => String(x.id) === ev));
     const hid = e.target.closest("[data-h]")?.dataset.h;
     if (hid) editHealth(health.find((x) => String(x.id) === hid));
     const em = e.target.closest("[data-m]")?.dataset.m;
@@ -1088,20 +1079,19 @@ async function more() {
 
 // ---------------------------------------------------------------- router
 const TABS = [
-  ["home", "Home"], ["cattle", "Cattle"], ["pens", "Pens"], ["feeds", "Feeds"], ["money", "Money", isAdmin], ["more", "More"],
+  ["cattle", "Cattle"], ["pens", "Pens"], ["feeds", "Feeds"], ["money", "Money", isAdmin], ["more", "More"],
 ];
 
 async function route() {
-  const [path, qs] = (location.hash.slice(1) || "home").split("?");
+  const [path, qs] = (location.hash.slice(1) || "cattle").split("?");
   const params = new URLSearchParams(qs || "");
   const [section, id] = path.split("/");
   $("#tabs").innerHTML = TABS.filter(([, , show]) => !show || show())
-    .map(([k, l]) => `<a href="#${k}" class="${k === section || (k === "more" && section === "calendar") ? "on" : ""}">${l}</a>`).join("");
+    .map(([k, l]) => `<a href="#${k}" class="${k === section || (k === "cattle" && (section === "home" || section === "compare")) || (k === "more" && section === "calendar") ? "on" : ""}">${l}</a>`).join("");
   view.onclick = view.ontouchstart = view.ontouchend = document.onkeydown = null;
   if (section !== "cattle" || !id) view.classList.remove("slide-next", "slide-prev");
   try {
     if (section === "cattle" && id) await cattleDetail(id);
-    else if (section === "cattle") await cattleList(params);
     else if (section === "compare") await compare(params);
     else if (section === "pens") await pens();
     else if (section === "feeds" && id) await feedDetail(id);
@@ -1109,7 +1099,7 @@ async function route() {
     else if (section === "money") await money(params);
     else if (section === "calendar") await calendar(params);
     else if (section === "more") await more();
-    else await home();
+    else await cattleList(params); // the first screen, and where old #home links go
   } catch (e) {
     view.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
   }

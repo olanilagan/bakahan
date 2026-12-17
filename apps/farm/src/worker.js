@@ -251,7 +251,7 @@ async function api(request, env, url, me) {
     ).bind(...cols.map((c) => row[c]), me.email).run();
     const out = { id: r.meta.last_row_id };
     if (table === "banners" && input.notify === true) {
-      out.sent = await notify(env, { title: row.level === "urgent" ? "Urgent message" : "Farm message", body: row.message, url: "/#home" });
+      out.sent = await notify(env, { title: row.level === "urgent" ? "Urgent message" : "Farm message", body: row.message, url: "/#cattle" });
     }
     return json(out, 201);
   }
