@@ -1,6 +1,8 @@
 // Bakahan farm tracker — plain JS, no build step.
 // All text that comes from the database goes through esc() or textContent.
 
+import { addDays, byDate, occurrences } from "./repeat.js";
+
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $("#view");
 const S = { me: null, pens: [], feeds: [], cattle: [] };
@@ -52,6 +54,11 @@ const FEEDCAT = [["concentrate", "Concentrate"], ["forage", "Forage / grass"], [
 const VIA = [["cash", "Cash"], ["bank", "BPI / bank"], ["gcash", "GCash"], ["other", "Others"]];
 const MONEYCAT = ["Capital", "Interest", "Cattle purchase", "Cattle sale", "Feed", "Medicine", "Labor", "Infrastructure", "Equipment", "Gas", "Transportation", "Land Lease", "Utilities", "Bank fees", "Other", "Uncategorised"];
 const VIANAME = { bank: "BPI / bank", cash: "Cash", gcash: "GCash", other: "Others" };
+
+const EVENTKIND = [["vet", "Vet or treatment"], ["weigh", "Weighing"], ["planting", "Planting"], ["harvest", "Harvest"], ["delivery", "Delivery"], ["payment", "Payment due"], ["other", "Other"]];
+const REPEAT = [["", "Doesn't repeat"], ["daily", "Every day"], ["weekly", "Every week"], ["biweekly", "Every 2 weeks"], ["monthly", "Every month"], ["quarterly", "Every 3 months"], ["yearly", "Every year"]];
+const REMIND = [["", "No reminder"], [0, "On the day"], [1, "1 day before"], ...[2, 3, 5, 7, 14, 30].map((n) => [n, `${n} days before`])];
+const REMINDMODE = [["once", "Just that one time"], ["again", "Again on the day itself"], ["daily", "Every day until then"]];
 
 const penOpts = () => [["", "—"], ...S.pens.filter((p) => !p.archived).map((p) => [p.id, p.name])];
 const cattleOpts = (blank = "—") => [["", blank], ...S.cattle.filter((c) => c.status === "active" || c.status === "sick").map((c) => [c.id, c.tag + (c.vid ? ` · ${c.vid}` : "")])];
@@ -108,7 +115,7 @@ function openForm({ title, fields, values = {}, onSave, onDelete }) {
       data[f.name] = v;
     }
     const btn = $("#dlgSave"); btn.disabled = true;
-    try { await onSave(data); dlg.close(); toast("Saved"); route(); }
+    try { const done = await onSave(data); dlg.close(); toast(done?.toast || "Saved"); route(); }
     catch (e) { $("#dlgErr").textContent = e.message; }
     finally { btn.disabled = false; }
   };
@@ -201,6 +208,35 @@ const moneyFields = () => [
   { name: "amount_out", label: "Money out (₱)", type: "number", half: true },
   { name: "notes", label: "Notes", type: "textarea" },
 ];
+
+const eventFields = (date) => [
+  { name: "title", label: "What", required: true },
+  { name: "date", label: "Date", type: "date", required: true, value: date || today(), half: true },
+  { name: "time", label: "Time (optional)", type: "time", half: true },
+  { name: "end_date", label: "Last day (if longer than one day)", type: "date" },
+  { name: "kind", label: "Type", type: "select", options: EVENTKIND, value: "other" },
+  { name: "repeat", label: "Repeats", type: "select", options: REPEAT, half: true },
+  { name: "repeat_until", label: "Stop repeating after", type: "date", half: true },
+  { name: "remind_days", label: "Remind everyone", type: "select", options: REMIND, half: true },
+  { name: "remind_time", label: "Reminder time", type: "time", value: "07:00", half: true },
+  { name: "remind_mode", label: "Remind how often", type: "select", options: REMINDMODE, value: "once" },
+  { name: "notes", label: "Notes", type: "textarea" },
+];
+
+const bannerFields = (isNew) => [
+  { name: "message", label: "Message", type: "textarea", required: true },
+  { name: "level", label: "Type", type: "select", options: [["info", "Normal"], ["urgent", "Urgent"]], half: true },
+  { name: "show_until", label: "Show until (optional)", type: "date", half: true },
+  ...(isNew ? [{ name: "notify", label: "Send a notification too", type: "select", options: [["no", "No"], ["yes", "Yes, to every phone with notifications on"]] }] : []),
+];
+const phones = (n) => (n ? `sent to ${n} ${n === 1 ? "phone" : "phones"}` : "but no phones have notifications on yet");
+const postBanner = () => openForm({
+  title: "Post a message", fields: bannerFields(true),
+  onSave: async ({ notify, ...d }) => {
+    const { sent } = await api("banners", { method: "POST", body: { ...d, notify: notify === "yes" } });
+    if (notify === "yes") return { toast: `Posted, ${phones(sent)}` };
+  },
+});
 
 // Shortcuts used by several screens
 const add = (table, fields, title, values) => openForm({ title, fields, values, onSave: (d) => api(table, { method: "POST", body: d }) });
@@ -368,6 +404,9 @@ async function home() {
   if (s.dueWeigh.length) alerts.push(`<li class="row" data-go="cattle"><span class="main"><span class="title">${s.dueWeigh.length} not weighed in 30 days</span><span class="sub"> ${s.dueWeigh.slice(0, 6).map((c) => esc(c.tag)).join(", ")}${s.dueWeigh.length > 6 ? "…" : ""}</span></span><span class="tag warn">Weigh</span></li>`);
 
   view.innerHTML = `
+    ${s.banners.map((b) => `<div class="banner ${b.level === "urgent" ? "urgent" : ""}" ${isAdmin() ? `data-b="${b.id}"` : ""}>
+      ${b.level === "urgent" ? "<b>Urgent</b>" : ""}<p>${esc(b.message)}</p>
+      <span class="small">${esc((b.created_by || "").split("@")[0])}${b.show_until ? ` · until ${fmtDate(b.show_until)}` : ""}${isAdmin() ? " · tap to edit" : ""}</span></div>`).join("")}
     <div class="grid">
       <div class="stat"><b>${s.head}</b><span>head on the farm</span></div>
       <div class="stat"><b>${s.counts.sick || 0}</b><span>sick</span></div>
@@ -378,7 +417,9 @@ async function home() {
       <button class="btn" data-act="health">Record treatment</button>
       <button class="btn ghost" data-act="used">Feed used</button>
       <button class="btn ghost" data-act="received">Feed received</button>
+      ${isAdmin() ? `<button class="btn ghost" data-act="banner">Post a message</button>` : ""}
     </div>
+    ${s.events.length ? `<section class="card"><h2>Coming up</h2><ul class="list">${s.events.map(eventHtml).join("")}</ul></section>` : ""}
     ${alerts.length ? `<section class="card"><h2>Needs attention</h2><ul class="list">${alerts.join("")}</ul></section>` : ""}
     ${s.money ? `<section class="card"><h2>Money by month</h2>${s.money.length ? `<div class="scroll"><table><tr><th>Month</th><th class="num">In</th><th class="num">Out</th><th class="num">Net</th></tr>${s.money.map((m) =>
       `<tr><td>${esc(m.month)}</td><td class="num in">${peso(m.money_in)}</td><td class="num out">${peso(m.money_out)}</td><td class="num">${peso(m.money_in - m.money_out)}</td></tr>`).join("")}</table></div>` : `<p class="muted">Nothing recorded yet.</p>`}</section>` : ""}
@@ -390,6 +431,11 @@ async function home() {
     if (a === "health") recordHealth();
     if (a === "used") recordMove(-1);
     if (a === "received") recordMove(1);
+    if (a === "banner") postBanner();
+    const bid = e.target.closest("[data-b]")?.dataset.b;
+    if (bid) edit("banners", bannerFields(), "Edit message", s.banners.find((b) => String(b.id) === bid));
+    const ev = e.target.closest("[data-ev]")?.dataset.ev;
+    if (ev) editEvent(s.events.find((x) => String(x.id) === ev));
     const go = e.target.closest("[data-go]")?.dataset.go;
     if (go) location.hash = go;
   };
@@ -863,11 +909,136 @@ async function money(params) {
   };
 }
 
+// ---------------------------------------------------------------- calendar
+const clock = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+// A repeating entry is edited as a whole, from its first date.
+const editEvent = (ev) => edit("events", eventFields(), ev.repeat ? "Edit all dates of this entry" : "Edit date", { ...ev, ...ev.series });
+const remindText = (ev) => [ev.repeat ? REPEAT.find(([k]) => k === ev.repeat)?.[1] : "",
+  ev.remind_days == null ? "" : `Reminder ${REMIND.find(([k]) => k === ev.remind_days)?.[1].toLowerCase()} at ${clock(ev.remind_time || "07:00")}`
+    + (ev.remind_days > 0 && ev.remind_mode === "again" ? " and on the day" : ev.remind_days > 0 && ev.remind_mode === "daily" ? ", then every day" : "")].filter(Boolean).join(" · ");
+const eventHtml = (ev) => `
+  <li class="row" data-ev="${ev.id}"><span class="main"><span class="title">${esc(ev.title)}</span>
+    <div class="sub">${fmtDate(ev.date)}${ev.end_date && ev.end_date !== ev.date ? ` to ${fmtDate(ev.end_date)}` : ""}${ev.time ? `, ${clock(ev.time)}` : ""}</div>
+    ${remindText(ev) ? `<div class="sub">${esc(remindText(ev))}</div>` : ""}
+    ${ev.notes ? `<div class="sub">${esc(ev.notes)}</div>` : ""}</span>
+    ${ev.kind !== "other" ? `<span class="tag">${esc(EVENTKIND.find(([k]) => k === ev.kind)?.[1] || ev.kind)}</span>` : ""}</li>`;
+
+const shiftMonth = (ym, n) => { const [y, m] = ym.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
+// The days to draw for a month: whole weeks, Sunday to Saturday.
+function monthDays(ym) {
+  const first = ym + "-01", last = addDays(shiftMonth(ym, 1) + "-01", -1);
+  const days = [];
+  for (let d = addDays(first, -new Date(first).getUTCDay()); d <= last || days.length % 7; d = addDays(d, 1)) days.push(d);
+  return days;
+}
+const onDay = (events, d) => events.filter((ev) => ev.date <= d && (ev.end_date || ev.date) >= d);
+
+async function calendar(params) {
+  const now = today();
+  const ym = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.get("m") || "") ? params.get("m") : now.slice(0, 7);
+  const days = monthDays(ym);
+  const span = [days[0], days[days.length - 1]];
+  const events = (await api(`events?from=${span[0]}&to=${span[1]}`)).flatMap((ev) => occurrences(ev, ...span)).sort(byDate);
+  const inMonth = events.filter((ev) => ev.date.slice(0, 7) <= ym && (ev.end_date || ev.date).slice(0, 7) >= ym);
+  let picked = params.get("d") || null;
+  const name = new Date(ym + "-01T00:00:00").toLocaleDateString("en-PH", { month: "long", year: "numeric" });
+  view.innerHTML = `
+    <div class="head"><h1>Calendar</h1><button class="btn small" id="addev">Add date</button></div>
+    <section class="card">
+      <div class="browse"><button class="btn ghost small" id="prevm" aria-label="Previous month">‹</button>
+        <h2 class="month">${esc(name)}</h2><button class="btn ghost small" id="nextm" aria-label="Next month">›</button></div>
+      <div class="cal">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => `<span class="dow">${d}</span>`).join("")}
+        ${days.map((d) => { const n = onDay(events, d).length; return `<button type="button" data-d="${d}" class="${d.slice(0, 7) === ym ? "" : "off"} ${d === now ? "now" : ""}"
+          aria-label="${fmtDate(d)}${n ? `, ${n} ${n === 1 ? "entry" : "entries"}` : ""}">${Number(d.slice(8))}<i>${n ? "•".repeat(Math.min(n, 3)) : ""}</i></button>`; }).join("")}</div>
+    </section>
+    <section class="card" id="dayList"></section>`;
+  const draw = () => {
+    for (const b of view.querySelectorAll("[data-d]")) b.setAttribute("aria-pressed", b.dataset.d === picked);
+    const list = picked ? onDay(events, picked) : inMonth;
+    $("#dayList").innerHTML = `<h2>${picked ? fmtDate(picked) : "This month"}</h2>${list.length ? `<ul class="list">${list.map(eventHtml).join("")}</ul>`
+      : `<p class="muted">Nothing ${picked ? "on this day" : "this month"} yet.</p>`}`;
+  };
+  draw();
+  $("#prevm").onclick = () => { location.hash = "calendar?m=" + shiftMonth(ym, -1); };
+  $("#nextm").onclick = () => { location.hash = "calendar?m=" + shiftMonth(ym, 1); };
+  $("#addev").onclick = () => add("events", eventFields(picked || (ym === now.slice(0, 7) ? now : ym + "-01")), "Add date");
+  view.onclick = (e) => {
+    const d = e.target.closest("[data-d]")?.dataset.d;
+    if (d) {
+      picked = picked === d ? null : d; // tap again to go back to the whole month
+      history.replaceState(null, "", `#calendar?m=${ym}${picked ? "&d=" + picked : ""}`); // still there after saving
+      return draw();
+    }
+    const id = e.target.closest("[data-ev]")?.dataset.ev;
+    if (id) editEvent(events.find((x) => String(x.id) === id));
+  };
+}
+
+// ---------------------------------------------------------------- notifications
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const keyBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+const pushSub = async () => (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription() ?? null;
+const saveSub = (sub) => { const { endpoint, keys } = sub.toJSON(); return api("push/subscribe", { method: "POST", body: { endpoint, ...keys } }); };
+
+async function drawPush(note = "") {
+  const box = $("#push");
+  if (!box) return;
+  if (!canPush()) {
+    box.innerHTML = isIphone()
+      ? `<p>To get notifications on an iPhone, the app has to be on your Home Screen:</p>
+        <ol><li>Open farm.bakahan.com in Safari. If there is already a Bakahan icon on your Home Screen, delete it first.</li>
+        <li>Tap Share, then Add to Home Screen.</li><li>Open Bakahan from the new icon and sign in.</li><li>Come back to More and turn notifications on.</li></ol>
+        <p class="small muted">Needs iOS 16.4 or later.</p>`
+      : `<p class="muted">This browser doesn't support notifications.</p>`;
+    return;
+  }
+  const [{ key }, sub] = await Promise.all([api("push/key"), pushSub()]);
+  if (!$("#push")) return; // moved to another screen while loading
+  if (!key) { box.innerHTML = `<p class="muted">Notifications aren't set up yet.</p>`; return; }
+  const on = sub && Notification.permission === "granted";
+  box.innerHTML = `<p>${on ? "On for this device." : Notification.permission === "denied"
+    ? "Blocked. Allow notifications for Bakahan in your phone's settings, then come back here."
+    : "Get calendar reminders and messages from admins, even when the app is closed."}</p>
+    ${on ? `<div class="actions"><button class="btn small" id="ptest">Send a test</button><button class="btn ghost small" id="poff">Turn off</button></div>`
+      : Notification.permission === "denied" ? "" : `<div class="actions"><button class="btn small" id="pon">Turn on notifications</button></div>`}
+    <p class="small muted" role="status">${esc(note)}</p>`;
+  const run = (id, fn) => {
+    const b = $(id);
+    if (b) b.onclick = async () => {
+      b.disabled = true;
+      let msg;
+      try { msg = await fn(); } catch (e) { msg = e.message || "That didn't work. Try again."; }
+      drawPush(msg);
+    };
+  };
+  run("#pon", async () => {
+    // iPhones only show the permission question straight after a tap, so ask before anything else.
+    if (await Notification.requestPermission() !== "granted") return "Notifications weren't allowed.";
+    await navigator.serviceWorker.register("/sw.js");
+    const reg = await navigator.serviceWorker.ready;
+    await saveSub(await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }));
+    return "";
+  });
+  run("#poff", async () => {
+    await api("push/unsubscribe", { method: "POST", body: { endpoint: sub.endpoint } });
+    await sub.unsubscribe();
+    return "Turned off for this device.";
+  });
+  run("#ptest", async () => {
+    const { sent } = await api("push/test", { method: "POST", body: {} });
+    return sent ? "Sent. It should appear in a few seconds." : "It couldn't be sent. Turn notifications off and on again.";
+  });
+}
+
 async function more() {
   const [health, members] = await Promise.all([api("health"), isAdmin() ? api("members") : null]);
   await needLists("cattle", "pens");
   view.innerHTML = `
     <h1>More</h1>
+    <section class="card"><h2>Calendar</h2><p class="muted">Vet visits, planting, harvest and other key dates.</p>
+      <div class="actions"><a class="btn small" href="#calendar">Open calendar</a></div></section>
+    <section class="card"><h2>Notifications</h2><div id="push"><p class="muted">Loading…</p></div></section>
     <section class="card"><h2>Treatments log</h2>
       <div class="actions"><button class="btn small" id="h">Record treatment</button></div>
       ${health.length ? `<div class="scroll"><table><tr><th>Date</th><th>What</th><th>Animal / pen</th><th>Product</th></tr>
@@ -883,6 +1054,7 @@ async function more() {
     <section class="card"><h2>Account</h2><p class="muted">Signed in as ${esc(S.me.name ? S.me.name + " · " : "")}${esc(S.me.email)} (${esc(cap(S.me.role))}).</p>
       <div class="actions"><button class="btn small" id="myname">Edit my name</button>
       <a class="btn ghost" href="/cdn-cgi/access/logout">Sign out</a></div></section>`;
+  drawPush().catch((e) => { if ($("#push")) $("#push").innerHTML = `<p class="err">${esc(e.message)}</p>`; });
   $("#h").onclick = () => recordHealth();
   const editMyName = () => openForm({
     title: "Your name",
@@ -924,7 +1096,7 @@ async function route() {
   const params = new URLSearchParams(qs || "");
   const [section, id] = path.split("/");
   $("#tabs").innerHTML = TABS.filter(([, , show]) => !show || show())
-    .map(([k, l]) => `<a href="#${k}" class="${k === section ? "on" : ""}">${l}</a>`).join("");
+    .map(([k, l]) => `<a href="#${k}" class="${k === section || (k === "more" && section === "calendar") ? "on" : ""}">${l}</a>`).join("");
   view.onclick = view.ontouchstart = view.ontouchend = document.onkeydown = null;
   if (section !== "cattle" || !id) view.classList.remove("slide-next", "slide-prev");
   try {
@@ -935,6 +1107,7 @@ async function route() {
     else if (section === "feeds" && id) await feedDetail(id);
     else if (section === "feeds") await feeds();
     else if (section === "money") await money(params);
+    else if (section === "calendar") await calendar(params);
     else if (section === "more") await more();
     else await home();
   } catch (e) {
@@ -956,5 +1129,13 @@ async function start() {
   setWho();
   window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
   route();
+  if (canPush()) {
+    navigator.serviceWorker.addEventListener("message", (e) => {
+      if (!e.data?.go) return;
+      if (location.hash === e.data.go) route(); else location.hash = e.data.go;
+    });
+    // Keeps the server's copy current, and moves it to whoever is signed in on this device now.
+    if (Notification.permission === "granted") pushSub().then((sub) => sub && saveSub(sub)).catch(() => {});
+  }
 }
 start();

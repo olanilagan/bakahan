@@ -8,6 +8,9 @@
 //      money data or price/cost fields.
 //   4. Writes require a same-origin JSON request (CSRF), and every column is whitelisted.
 
+import { notify, pushReady, validSub } from "./push.js";
+import { addDays, byDate, dueReminder, occurrences } from "../public/repeat.js";
+
 const ROLES = { staff: 1, admin: 2 };
 
 // Column rules: t = text (max length), int, num, date, enum. `secret` columns are hidden
@@ -15,6 +18,7 @@ const ROLES = { staff: 1, admin: 2 };
 // for columns the database won't accept as null.
 const T = (max = 200) => ({ type: "text", max });
 const DATE = { type: "date" };
+const TIME = { type: "time" };
 const INT = { type: "int" };
 const NUM = { type: "num" };
 const ENUM = (...values) => ({ type: "enum", values });
@@ -74,6 +78,21 @@ const RESOURCES = {
       via: ENUM("cash", "bank", "gcash", "other"), notes: T(1000),
     },
   },
+  events: {
+    read: "staff", write: "staff", del: "admin",
+    required: ["date", "title"],
+    cols: {
+      date: DATE, end_date: DATE, time: TIME, title: T(120),
+      kind: { ...ENUM("vet", "weigh", "planting", "harvest", "delivery", "payment", "other"), blank: "other" },
+      repeat: ENUM("daily", "weekly", "biweekly", "monthly", "quarterly", "yearly"), repeat_until: DATE,
+      remind_days: ENUM(0, 1, 2, 3, 5, 7, 14, 30), remind_time: TIME, remind_mode: ENUM("once", "again", "daily"), notes: T(1000),
+    },
+  },
+  banners: {
+    read: "staff", write: "admin", del: "admin",
+    required: ["message"],
+    cols: { message: T(500), level: { ...ENUM("info", "urgent"), blank: "info" }, show_until: DATE },
+  },
 };
 
 export default {
@@ -100,6 +119,10 @@ export default {
     }
     return withSecurityHeaders(res);
   },
+  // Every 5 minutes (see triggers in wrangler.jsonc): sends calendar reminders that have come due.
+  async scheduled(_event, env) {
+    await sendReminders(env);
+  },
 };
 
 class HttpError extends Error {
@@ -121,6 +144,8 @@ async function api(request, env, url, me) {
     await db.prepare("UPDATE members SET name = ? WHERE email = ?").bind(name, me.email).run();
     return json({ ...me, name });
   }
+
+  if (parts[0] === "push") return pushApi(request, env, me, parts[1]);
 
   if (parts[0] === "summary" && m === "GET") return json(await summary(db, me));
 
@@ -216,17 +241,24 @@ async function api(request, env, url, me) {
   }
   if (m === "POST" && !id) {
     if (!can(me, res.write)) throw new HttpError(403, "forbidden");
-    const row = clean(res, await body(request), me, true);
+    const input = await body(request);
+    const row = clean(res, input, me, true);
+    if (table === "events") checkEvent(row);
     if (table === "money" && !row.amount_in && !row.amount_out) throw new HttpError(400, "missing_amount");
     const cols = Object.keys(row);
     const r = await db.prepare(
       `INSERT INTO ${table} (${cols.join(", ")}, created_by) VALUES (${cols.map(() => "?").join(", ")}, ?)`
     ).bind(...cols.map((c) => row[c]), me.email).run();
-    return json({ id: r.meta.last_row_id }, 201);
+    const out = { id: r.meta.last_row_id };
+    if (table === "banners" && input.notify === true) {
+      out.sent = await notify(env, { title: row.level === "urgent" ? "Urgent message" : "Farm message", body: row.message, url: "/#home" });
+    }
+    return json(out, 201);
   }
   if (m === "PUT" && id) {
     if (!can(me, res.write)) throw new HttpError(403, "forbidden");
     const row = clean(res, await body(request), me, false);
+    if (table === "events") checkEvent(row);
     const cols = Object.keys(row);
     if (!cols.length) throw new HttpError(400, "nothing_to_update");
     const r = await db.prepare(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`)
@@ -267,6 +299,9 @@ async function api(request, env, url, me) {
   }
   throw new HttpError(405, "method_not_allowed");
 }
+
+const BANNERS_NOW = `SELECT * FROM banners WHERE show_until IS NULL OR show_until >= date('now','+8 hours')
+  ORDER BY level = 'urgent' DESC, id DESC`;
 
 async function list(db, me, table, url) {
   const q = url.searchParams;
@@ -318,6 +353,12 @@ async function list(db, me, table, url) {
     ({ results: rows } = await db.prepare(
       `SELECT * FROM money ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY date DESC, id DESC LIMIT 5000`
     ).bind(...args).all());
+  } else if (table === "events") {
+    // Optional from/to dates. Repeating events come back once; the app works out each date.
+    const from = coerce("from", DATE, q.get("from")) || "0000-01-01", to = coerce("to", DATE, q.get("to")) || "9999-12-31";
+    ({ results: rows } = await db.prepare("SELECT * FROM events WHERE date <= ? AND (repeat IS NOT NULL OR COALESCE(end_date, date) >= ?) ORDER BY date, id LIMIT 1000").bind(to, from).all());
+  } else if (table === "banners") {
+    ({ results: rows } = await db.prepare(BANNERS_NOW).all());
   }
   return rows.map((r) => redact(RESOURCES[table], r, me));
 }
@@ -333,6 +374,7 @@ async function cattleDetail(db, me, id) {
 }
 
 async function summary(db, me) {
+  const day = manilaNow().slice(0, 10), week = addDays(day, 7);
   const stmts = [
     db.prepare("SELECT status, count(*) n FROM cattle GROUP BY status"),
     db.prepare(`SELECT f.id, f.name, f.unit, f.reorder_at, COALESCE(sum(s.qty),0) on_hand FROM feeds f
@@ -347,18 +389,75 @@ async function summary(db, me) {
       UNION ALL SELECT 'health', h.date, h.kind || COALESCE(' · ' || h.product, '') || COALESCE(' · ' || c.tag, ''), h.created_by FROM health h LEFT JOIN cattle c ON c.id = h.cattle_id
       UNION ALL SELECT 'stock', s.date, f.name || ' ' || (CASE WHEN s.qty > 0 THEN '+' ELSE '' END) || printf('%g', s.qty) || ' ' || f.unit, s.created_by FROM stock_moves s JOIN feeds f ON f.id = s.feed_id
       ORDER BY 2 DESC LIMIT 15`),
+    db.prepare(BANNERS_NOW),
+    db.prepare("SELECT * FROM events WHERE date <= ? AND (repeat IS NOT NULL OR COALESCE(end_date, date) >= ?)").bind(week, day),
   ];
   if (can(me, "admin")) {
     stmts.push(db.prepare(`SELECT substr(date,1,7) month, sum(amount_in) money_in, sum(amount_out) money_out
       FROM money WHERE category != 'Transfer' GROUP BY month ORDER BY month DESC LIMIT 6`));
   }
-  const [status, lowStock, dueWeigh, expiring, recent, money] = await db.batch(stmts);
+  const [status, lowStock, dueWeigh, expiring, recent, banners, events, money] = await db.batch(stmts);
   const counts = Object.fromEntries(status.results.map((r) => [r.status, r.n]));
   return {
     head: (counts.active || 0) + (counts.sick || 0), counts,
     lowStock: lowStock.results, dueWeigh: dueWeigh.results, expiring: expiring.results,
-    recent: recent.results, money: money ? money.results : null,
+    recent: recent.results, banners: banners.results, events: events.results.flatMap((e) => occurrences(e, day, week).slice(0, e.repeat === "daily" ? 1 : 10)).sort(byDate).slice(0, 20), money: money ? money.results : null,
   };
+}
+
+// ---------------------------------------------------------------- calendar reminders and notifications
+function checkEvent(row) {
+  if (row.end_date && row.date && row.end_date < row.date) throw new HttpError(400, "bad_end_date");
+  if (row.repeat && row.repeat_until && row.date && row.repeat_until < row.date) throw new HttpError(400, "bad_repeat_until");
+}
+
+const clock = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+
+const manilaNow = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16).replace("T", " ");
+
+// One notification with everything that has come due since the last check.
+async function sendReminders(env) {
+  const now = manilaNow();
+  const { results } = await env.DB.prepare("SELECT * FROM events WHERE remind_days IS NOT NULL AND (repeat IS NOT NULL OR date >= ?)")
+    .bind(addDays(now.slice(0, 10), -1)).all();
+  const lines = [];
+  for (const ev of results) {
+    const due = dueReminder(ev, now);
+    if (!due) continue;
+    // Skip a reminder whose time had already passed when the event was added.
+    if (Date.parse(ev.created_at.replace(" ", "T") + "Z") + 8 * 3600000 > Date.parse(due.slot.replace(" ", "T") + "Z") + 60000) continue;
+    // Marked before sending: a failed send is better than everyone getting it again every 5 minutes.
+    const r = await env.DB.prepare("UPDATE events SET reminded = ? WHERE id = ? AND COALESCE(reminded, '') < ?").bind(due.slot, ev.id, due.slot).run();
+    if (!r.meta.changes) continue;
+    const when = due.days <= 0 ? "Today" : due.days === 1 ? "Tomorrow" : `In ${due.days} days`;
+    lines.push(`${when}: ${ev.title}${ev.time ? ", " + clock(ev.time) : ""}`);
+  }
+  if (lines.length) await notify(env, { title: "Farm calendar", body: lines.slice(0, 10).join("\n"), url: "/#calendar" });
+}
+
+// Each person turns notifications on or off for the phone they are holding.
+async function pushApi(request, env, me, action) {
+  const m = request.method;
+  if (action === "key" && m === "GET") return json({ key: pushReady(env) ? env.VAPID_PUBLIC_KEY : null });
+  if (m !== "POST") throw new HttpError(405, "method_not_allowed");
+  if (action === "test") {
+    return json({ sent: await notify(env, { title: "Test from Bakahan", body: "Notifications are working on this phone.", url: "/#more" }, me.email) });
+  }
+  const b = await body(request);
+  if (action === "subscribe") {
+    const sub = { endpoint: String(b.endpoint || ""), p256dh: String(b.p256dh || ""), auth: String(b.auth || "") };
+    if (!validSub(sub)) throw new HttpError(400, "bad_subscription");
+    await env.DB.prepare(
+      `INSERT INTO push_subs (endpoint, p256dh, auth, email) VALUES (?, ?, ?, ?)
+       ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, email = excluded.email`
+    ).bind(sub.endpoint, sub.p256dh, sub.auth, me.email).run();
+    return json({ ok: true });
+  }
+  if (action === "unsubscribe") {
+    await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ? AND email = ?").bind(String(b.endpoint || ""), me.email).run();
+    return json({ ok: true });
+  }
+  throw new HttpError(404, "not_found");
 }
 
 // ---------------------------------------------------------------- photos (private R2 bucket)
@@ -512,6 +611,7 @@ function coerce(col, rule, v) {
     case "int": { const n = Number(v); if (!Number.isSafeInteger(n)) throw new HttpError(400, `bad_${col}`); return n; }
     case "num": { const n = Number(v); if (!Number.isFinite(n) || Math.abs(n) > 1e10) throw new HttpError(400, `bad_${col}`); return Math.round(n * 100) / 100; }
     case "date": { const s = String(v); if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || isNaN(Date.parse(s))) throw new HttpError(400, `bad_${col}`); return s; }
+    case "time": { const s = String(v).slice(0, 5); if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) throw new HttpError(400, `bad_${col}`); return s; }
     case "enum": { const hit = rule.values.find((x) => String(x) === String(v)); if (hit === undefined) throw new HttpError(400, `bad_${col}`); return hit; }
   }
   throw new HttpError(400, `bad_${col}`);

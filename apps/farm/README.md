@@ -1,6 +1,6 @@
 # Bakahan farm tracker
 
-The private day-to-day tracker for the farm, at https://farm.bakahan.com. It records cattle, weights, treatments, pens, feeds and silage stock, and money. It's separate from the public site: it has its own Worker (`farm`), its own D1 database (`farm`) and its own Cloudflare Access application.
+The private day-to-day tracker for the farm, at https://farm.bakahan.com. It records cattle, weights, treatments, pens, feeds and silage stock, and money. It also has a calendar, messages on the home screen, and phone notifications. It's separate from the public site: it has its own Worker (`farm`), its own D1 database (`farm`) and its own Cloudflare Access application.
 
 ## Who can get in
 The app checks two things before letting anyone in:
@@ -12,7 +12,7 @@ To add someone, add their email in both places: the Access policy, and More → 
 | Role | Can do |
 |---|---|
 | Admin | Everything: money, prices, deleting entries, and managing the people list. All admins are equal; nobody can change their own entry, so a second admin can always fix mistakes. |
-| Staff | Record and edit cattle, weights, treatments, pens and feeds. Can't see money, buying or selling prices, or feed costs, and can't delete. |
+| Staff | Record and edit cattle, weights, treatments, pens and feeds. Can add and edit calendar dates. Can't see money, buying or selling prices, or feed costs, can't post messages, and can't delete. |
 
 ## Deploy
 From this folder:
@@ -28,8 +28,13 @@ npx wrangler d1 migrations apply farm --remote --config ./wrangler.jsonc && npx 
 |---|---|
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | `vars` in `wrangler.jsonc`. If `ACCESS_AUD` is empty, the app refuses everyone. |
 | `FIRST_ADMIN_EMAIL` | Worker secret, only used while the people list is empty: `npx wrangler secret put FIRST_ADMIN_EMAIL --config ./wrangler.jsonc` |
+| `VAPID_PUBLIC_KEY` | `vars` in `wrangler.jsonc`. Identifies the app to Apple's and Google's notification services. |
+| `VAPID_PRIVATE_KEY` | Worker secret that goes with it. If either key changes, everyone has to turn notifications on again. |
 
 If you lose the Access application's Audience tag, run `curl -sI https://farm.bakahan.com`. It's the `kid=` value in the redirect to the Access login.
+
+## Notifications
+Each person turns them on under More → Notifications, once per phone. On an iPhone this only works when the app is opened from a Home Screen icon (iOS 16.4 or later). Each calendar entry sets its own reminder day and time (Manila time). A cron trigger in `wrangler.jsonc` checks every 5 minutes for any that are due. `src/push.js` encrypts and sends them.
 
 ## Local development
 ```bash

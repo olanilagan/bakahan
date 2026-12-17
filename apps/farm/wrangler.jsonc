@@ -19,7 +19,11 @@
   ],
   // Private bucket for cattle photos. No public access; photos are served through the Worker.
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "farm-photos" }],
+  // Every 5 minutes: sends calendar reminders that have come due.
+  "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
+    // Public half of the notification key; the private half is the VAPID_PRIVATE_KEY secret.
+    "VAPID_PUBLIC_KEY": "BM_rRubdWmacXEbl44W26GNEzKAOxXCaQqpTHavDUyk4ZRC66bwEm9yqCO4RL7hmW6L3QKcetYGRmAbEbNUijyA",
     "ACCESS_TEAM_DOMAIN": "summer-hill-3c2a.cloudflareaccess.com",
     // Audience tag of the "Bakahan Farm" Access application. Empty = nobody gets in.
     "ACCESS_AUD": "33394ecf4abb8b9fff4506dadfd258f1a808a0faaa8d97f2aad161dafecd216f"

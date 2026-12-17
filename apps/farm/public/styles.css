@@ -180,3 +180,23 @@ dialog.pv .browse-nav[hidden] { display: none; }
 
 #browse[hidden], #found[hidden] { display: none; }
 #found .row .sub { overflow-wrap: anywhere; }
+
+/* messages on the home screen */
+.banner { background: var(--straw-100); border: 1px solid var(--straw); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+.banner.urgent { background: var(--red-100); border-color: var(--red); }
+.banner.urgent b { color: var(--red); }
+.banner p { margin: 0 0 4px; white-space: pre-line; overflow-wrap: anywhere; }
+.banner .small { color: var(--muted); }
+.banner[data-b] { cursor: pointer; }
+
+/* calendar */
+a.btn { text-decoration: none; text-align: center; }
+.browse .month { margin: 0; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.cal .dow { font-size: .75rem; color: var(--muted); padding: 4px 0; }
+.cal button { appearance: none; border: 1px solid transparent; background: none; border-radius: 8px; font: inherit; color: var(--text); min-height: 46px; padding: 4px 0 0; cursor: pointer; }
+.cal button i { display: block; font-style: normal; line-height: 1; height: 14px; color: var(--green-600); }
+.cal button.off { color: var(--muted); opacity: .6; }
+.cal button.now { border-color: var(--green-800); font-weight: 700; }
+.cal button[aria-pressed=true] { background: var(--green-800); color: #fff; }
+.cal button[aria-pressed=true] i { color: #fff; }

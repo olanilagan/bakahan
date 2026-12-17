@@ -6,7 +6,10 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#1f4d2b">
   <title>Bakahan</title>
-  <link rel="manifest" href="/manifest.webmanifest">
+  <!-- Sends the sign-in cookie; without it Cloudflare Access blocks the manifest and the Home Screen app -->
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Bakahan">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="/icon-180.png">
   <link rel="stylesheet" href="/styles.css">
