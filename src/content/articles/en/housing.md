@@ -46,6 +46,11 @@ There are two common choices.
 
 **Compacted soil** costs less and is easier on the feet, but it turns to mud in the rainy season unless the site drains well. The standard suggests a steeper slope for earth lots, about 4 to 7%. Many raisers use soil in the loafing area and put concrete only under the shed and in front of the troughs, where the animals stand the most. PAES 405 also recommends a concrete or gravel-packed apron in front of feed and water troughs on earth floors.
 
+<figure>
+<img src="/images/photos/farm-floor-done-800.webp" alt="A new concrete pen floor with a grid of grooves pressed into it" width="800" height="533" loading="lazy">
+<figcaption>The floor of our own pen the day after pouring. The grid pressed into the concrete gives the cattle grip.</figcaption>
+</figure>
+
 ## Space per head
 
 Philippine sources give different numbers depending on the setup. Use these as rough guides and adjust to the size of your animals.
@@ -63,6 +68,11 @@ The small figure suits tethered cattle brought in mostly to eat and sleep. Cattl
 PAES 405 gives about 750 mm (75 cm) of trough length per animal, so that each head can eat at the same time. It describes a trough about 40 cm deep, placed in front of the pen, with a horizontal rail about 1.0 to 1.2 meters above the pen floor so the cattle reach in without climbing into the feed.
 
 Clean drinking water should be there all the time, not only at feeding. Concrete or GI troughs are easiest to scrub, and a float valve keeps the level up. Leftover feed and algae build up fast in the heat, so clean the water trough often.
+
+<figure>
+<img src="/images/photos/farm-feeding-800.webp" alt="Cattle lined up along a concrete trough filled with fresh cut greens" width="800" height="533" loading="lazy">
+<figcaption>The feed trough on our farm runs along the roofed side of the pen, December 2026.</figcaption>
+</figure>
 
 ## Manure and cleaning
 

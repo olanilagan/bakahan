@@ -49,6 +49,11 @@ Gusto ng Napier ang malalim na lupa na kahit papaano ay mataba. Araruhin at suyu
 
 Ipa-soil test muna ang lupa bago bumili ng abono. Ang MAO ang makapagsasabi kung saan dadalhin ang sample ng lupa. Ayon sa Tropical Forages, kailangan ng apog ang guinea grass kung mas mababa sa 5 ang pH ng lupa.
 
+<figure>
+<img src="/images/photos/farm-ploughed-800.webp" alt="Bagong araro na maitim na lupa, may mga nagtatrabaho sa dulo" width="800" height="533" loading="lazy">
+<figcaption>Bagong araro na lupa sa bakahan namin, Oktubre 2026.</figcaption>
+</figure>
+
 ## Pagtatanim ng Napier mula sa tangkay
 
 Sa tangkay itinatanim ang Napier, hindi sa buto.

@@ -46,6 +46,11 @@ Dalawa ang karaniwang pagpipilian.
 
 **Siniksik na lupa.** Mas mura at mas malambot sa paa, pero nagiging putikan pag tag-ulan kung hindi madaling matuyo ang lugar. Mas matarik ang payong hilig para sa lupa, mga 4 hanggang 7%. Marami ang naglalagay ng semento sa ilalim lang ng bubong at sa harap ng kainan, kung saan pinakamadalas tumayo ang baka, at lupa naman sa pahingahan. Payo rin ng PAES 405 na lagyan ng semento o siniksik na graba ang harap ng kainan at inuman kapag lupa ang sahig.
 
+<figure>
+<img src="/images/photos/farm-floor-done-800.webp" alt="Bagong sementong sahig ng kural na may mga guhit na parang parilya" width="800" height="533" loading="lazy">
+<figcaption>Ang sahig ng sarili naming kural, isang araw matapos buhusan. Ang mga guhit sa semento ang kapitan ng paa ng baka.</figcaption>
+</figure>
+
 ## Luwang bawat ulo
 
 Iba-iba ang numero sa mga sanggunian sa Pilipinas depende sa klase ng alagaan. Gamitin ito bilang tantiya at iakma sa laki ng baka mo.
@@ -63,6 +68,11 @@ Bagay ang maliit na numero sa bakang nakatali sa labas at ipinapasok lang para k
 Sa PAES 405, mga 750 mm (75 cm) ng haba ng kainan bawat baka para sabay-sabay silang makakain. Mga 40 cm ang lalim ng kainan, nasa harap ng kulungan, at may pahalang na harang na mga 1.0 hanggang 1.2 metro mula sa sahig para dumungaw lang ang baka at hindi umakyat sa pagkain.
 
 Dapat laging may malinis na inumin, hindi lang tuwing pakain. Madaling kuskusin ang inumang semento o yero, at may float valve na nagpapanatili ng tubig. Mabilis mag-lumot at maipunan ng tirang pagkain ang inuman kapag mainit, kaya linisin ito nang madalas.
+
+<figure>
+<img src="/images/photos/farm-feeding-800.webp" alt="Mga bakang nakahanay sa sementong pakainan na puno ng sariwang damo" width="800" height="533" loading="lazy">
+<figcaption>Ang pakainan sa bakahan namin, nasa gilid ng kural na may bubong, Disyembre 2026.</figcaption>
+</figure>
 
 ## Dumi at paglilinis
 

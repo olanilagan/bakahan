@@ -1,0 +1,27 @@
+---
+// Guide topics as a row of links. On phones the row scrolls sideways.
+import { href, useT, type Lang } from '../i18n/utils';
+import type { UIKey } from '../i18n/ui';
+
+interface Props {
+  lang: Lang;
+  /** Topic being shown; null for all. Leave out where nothing is selected (home page). */
+  current?: string | null;
+}
+const { lang, current } = Astro.props;
+const t = useT(lang);
+const all = ['basics', 'breeds', 'fattening', 'feeding', 'health', 'business', 'market'];
+// The chosen topic goes first, so it's never scrolled out of sight on a phone.
+const topics = current ? [current, ...all.filter((c) => c !== current)] : all;
+---
+
+<nav class="chips" aria-label={t('learn.topics')}>
+  <a href={href(lang, '/learn')} aria-current={current === null ? 'page' : undefined}>{t('learn.allTopics')}</a>
+  {
+    topics.map((c) => (
+      <a href={`${href(lang, '/learn')}?cat=${c}`} aria-current={current === c ? 'page' : undefined}>
+        {t(`cat.${c}` as UIKey)}
+      </a>
+    ))
+  }
+</nav>

@@ -4,6 +4,7 @@
 import { getEntry, render } from 'astro:content';
 import Base from '../../../layouts/Base.astro';
 import Photo from '../../../components/Photo.astro';
+import GuideTile from '../../../components/GuideTile.astro';
 import SponsorSlot from '../../../components/SponsorSlot.astro';
 import AdSlot from '../../../components/AdSlot.astro';
 import { formatDate, href, useT } from '../../../i18n/utils';
@@ -23,6 +24,7 @@ if (!entry || !isPublished(entry)) return notFound();
 
 const siblings = await publishedGuides(lang);
 const next = siblings[siblings.findIndex((a) => a.id === entry.id) + 1];
+const related = siblings.filter((a) => a.data.category === entry.data.category && a.id !== entry.id && a.id !== next?.id).slice(0, 3);
 const { Content } = await render(entry);
 const cover = GUIDE_COVERS[slug];
 const wasUpdated = dateKey(entry.data.updated) > dateKey(entry.data.publishDate);
@@ -40,7 +42,7 @@ const wasUpdated = dateKey(entry.data.updated) > dateKey(entry.data.publishDate)
       <div class="container">
         <a class="small" href={href(lang, '/learn')}>← {t('learn.back')}</a>
         <p style="margin:12px 0 8px">
-          <span class="tag">{t(`cat.${entry.data.category}` as UIKey)}</span>
+          <a class="tag" href={`${href(lang, '/learn')}?cat=${entry.data.category}`}>{t(`cat.${entry.data.category}` as UIKey)}</a>
         </p>
         <h1>{entry.data.title}</h1>
         <p class="lead">{entry.data.description}</p>
@@ -88,11 +90,25 @@ const wasUpdated = dateKey(entry.data.updated) > dateKey(entry.data.publishDate)
           )
         }
       </div>
+
+      {
+        related.length > 0 && (
+          <aside class="related">
+            <h2>{t('learn.related')}</h2>
+            <ul class="tiles">
+              {related.map((g) => <GuideTile guide={g} lang={lang} />)}
+            </ul>
+          </aside>
+        )
+      }
     </div>
   </article>
 </Base>
 
 <style>
+  .related {
+    margin-top: 48px;
+  }
   .sources {
     font-size: 0.92rem;
   }

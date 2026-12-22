@@ -475,50 +475,98 @@ async function compare(params) {
   };
 }
 
+// How the Cattle screen is shown. Remembered on this phone only.
+const pref = {
+  get: (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window: just don't remember it */ } },
+};
+const SORTS = [["tag", "By tag"], ["heavy", "Heaviest first"], ["light", "Lightest first"], ["slow", "Slowest gain first"], ["due", "Longest since weighing"]];
+const last = (v) => v ?? Infinity; // animals with nothing recorded go to the end
+const SORTERS = {
+  tag: () => 0, // already in tag order, sick animals first
+  heavy: (a, b) => (b.last_kg || 0) - (a.last_kg || 0),
+  light: (a, b) => (last(a.last_kg) === last(b.last_kg) ? 0 : last(a.last_kg) - last(b.last_kg)),
+  slow: (a, b) => (last(adg(a)) === last(adg(b)) ? 0 : last(adg(a)) - last(adg(b))),
+  due: (a, b) => (a.last_weighed || "").localeCompare(b.last_weighed || ""),
+};
+const onFarm = (c) => c.status === "active" || c.status === "sick";
+const weighDue = (c) => onFarm(c) && (!c.last_weighed || daysBetween(c.last_weighed, today()) > 30);
+const badge = (c) => c.status !== "active" ? `<span class="tag ${c.status}">${cap(c.status)}</span>` : weighDue(c) ? `<span class="tag warn">Weigh</span>` : "";
+
+function tileHtml(c) {
+  const g = adg(c);
+  return `<li><a class="beast" href="#cattle/${c.id}">
+    <span class="pic">${c.photo_id ? `<img src="${photoUrl(c.photo_id, true)}" alt="" loading="lazy">` : `<span class="nopic">No photo yet</span>`}${badge(c)}</span>
+    <span class="cap"><b>${esc(c.tag)}</b>${c.vid ? ` <span class="muted">${esc(c.vid)}</span>` : ""}
+      <span class="kg">${c.last_kg ? `${num(c.last_kg)} kg` : `<span class="muted">Not weighed</span>`}${g != null ? ` <span class="${g < 0 ? "out" : "in"}">${g > 0 ? "+" : ""}${num(g, 2)}/day</span>` : ""}</span>
+      ${c.pen_name ? `<span class="muted where">${esc(c.pen_name)}</span>` : ""}</span></a></li>`;
+}
+function rowHtml(c) {
+  const g = adg(c);
+  return `<li><a class="row" href="#cattle/${c.id}">
+    ${c.photo_id ? `<img class="thumb" src="${photoUrl(c.photo_id, true)}" alt="" loading="lazy" width="48" height="48">` : `<span class="thumb none"></span>`}
+    <span class="main grow"><span class="title">${esc(c.tag)}</span>${c.vid ? ` <span class="muted">${esc(c.vid)}</span>` : ""}
+      <span class="sub">${[c.tag_color, c.breed, cap(c.sex), c.pen_name].filter(Boolean).map(esc).join(" · ")}</span></span>
+    <span class="right">${c.last_kg ? `<b>${num(c.last_kg)} kg</b>` : `<span class="muted small">no weight</span>`}
+      <span class="sub">${g != null ? `${num(g, 2)} kg/day` : ""} ${badge(c)}</span></span></a></li>`;
+}
+
 async function cattleList(params) {
   const [banners] = await Promise.all([api("banners"), needLists("cattle", "pens")]);
   const status = params.get("status") || "here";
+  let pen = params.get("pen") || "";
+  let mode = pref.get("cattleView", "tiles");
   const herd = herdText(S.cattle, today());
+  const usedPens = S.pens.filter((p) => !p.archived || String(p.id) === pen);
   view.innerHTML = `
     ${bannersHtml(banners)}
-    <div class="head"><h1>Cattle</h1><span><a class="btn ghost small" href="#compare">Before and now</a> <button class="btn small" id="add">Add animal</button></span></div>
+    <div class="head"><h1>Cattle</h1><button class="btn small" id="add">Add animal</button></div>
     ${herd ? `<p class="muted herd">${esc(herd)}</p>` : ""}
     <div class="actions"><button class="btn" id="weigh">Record weight</button><button class="btn ghost" id="treat">Record treatment</button></div>
+    <div class="find"><input id="q" type="search" placeholder="Search tag, name, pen" aria-label="Search cattle">
+      <span class="seg" role="group" aria-label="View"><button data-mode="tiles">Tiles</button><button data-mode="list">List</button></span></div>
+    ${usedPens.length > 1 || pen ? `<div class="chips" id="pens" role="group" aria-label="Pen">
+      ${[["", "All pens"], ...usedPens.map((p) => [String(p.id), p.name])].map(([k, l]) => `<button data-pen="${esc(k)}">${esc(l)}</button>`).join("")}</div>` : ""}
     <div class="filters">
-      <input id="q" type="search" placeholder="Search tag, name, breed, pen">
-      <select id="st">
+      <select id="st" aria-label="Which cattle">
         <option value="here">On the farm</option><option value="sick">Sick</option>
         <option value="sold">Sold</option><option value="dead">Dead</option><option value="all">All</option>
       </select>
+      <select id="sort" aria-label="Order">${SORTS.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
     </div>
-    <section class="card"><ul class="list" id="rows"></ul></section>`;
+    <ul id="rows"></ul>
+    <p class="center"><a href="#compare">Compare first and latest photos</a></p>`;
   $("#st").value = status;
+  const sort = pref.get("cattleSort", "tag");
+  $("#sort").value = Object.hasOwn(SORTERS, sort) ? sort : "tag";
   const draw = () => {
     const q = $("#q").value.trim().toLowerCase();
     const st = $("#st").value;
     const rows = S.cattle.filter((c) =>
-      (st === "all" || (st === "here" ? c.status === "active" || c.status === "sick" : c.status === st)) &&
-      (!q || [c.tag, c.vid, c.breed, c.pen_name, c.tag_color].some((x) => (x || "").toLowerCase().includes(q))));
+      (st === "all" || (st === "here" ? onFarm(c) : c.status === st)) &&
+      (!pen || String(c.pen_id) === pen) &&
+      (!q || [c.tag, c.vid, c.breed, c.pen_name, c.tag_color].some((x) => (x || "").toLowerCase().includes(q))))
+      .sort(SORTERS[$("#sort").value]);
     // Remember this order so the animal pages can swipe through the same list.
-    S.browse = { ids: rows.map((c) => c.id), back: st === "here" ? "#cattle" : "#cattle?status=" + st };
-    $("#rows").innerHTML = rows.length ? rows.map((c) => {
-      const g = adg(c);
-      return `<li class="row" data-id="${c.id}">
-        ${c.photo_id ? `<img class="thumb" src="${photoUrl(c.photo_id, true)}" alt="" loading="lazy" width="48" height="48">` : `<span class="thumb none"></span>`}
-        <span class="main grow"><span class="title">${esc(c.tag)}</span>${c.vid ? ` <span class="muted">${esc(c.vid)}</span>` : ""}
-          <div class="sub">${[c.tag_color, c.breed, cap(c.sex), c.pen_name].filter(Boolean).map(esc).join(" · ")}</div></span>
-        <span class="right">${c.last_kg ? `<b>${num(c.last_kg)} kg</b>` : `<span class="muted small">no weight</span>`}
-          <div class="sub">${g != null ? `${num(g, 2)} kg/day` : ""} ${c.status !== "active" ? `<span class="tag ${c.status}">${cap(c.status)}</span>` : ""}</div></span>
-      </li>`;
-    }).join("") : `<li class="empty">No cattle here yet.</li>`;
+    const qs = new URLSearchParams([...(st === "here" ? [] : [["status", st]]), ...(pen ? [["pen", pen]] : [])]).toString();
+    S.browse = { ids: rows.map((c) => c.id), back: "#cattle" + (qs ? "?" + qs : "") };
+    for (const b of view.querySelectorAll("[data-pen]")) b.setAttribute("aria-pressed", b.dataset.pen === pen);
+    for (const b of view.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", b.dataset.mode === mode);
+    $("#rows").className = !rows.length ? "list card" : mode === "tiles" ? "herdgrid" : "list card";
+    $("#rows").innerHTML = rows.length ? rows.map(mode === "tiles" ? tileHtml : rowHtml).join("") : `<li class="empty">${S.cattle.length ? "No cattle match this." : "No cattle here yet."}</li>`;
   };
   $("#q").oninput = draw;
   $("#st").onchange = draw;
-  $("#rows").onclick = (e) => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) location.hash = "cattle/" + id; };
+  $("#sort").onchange = (e) => { pref.set("cattleSort", e.target.value); draw(); };
   $("#add").onclick = () => add("cattle", cattleFields(), "Add animal");
   $("#weigh").onclick = () => recordWeight();
   $("#treat").onclick = () => recordHealth();
-  view.onclick = (e) => bannerTap(e, banners);
+  view.onclick = (e) => {
+    const p = e.target.closest("[data-pen]"), m = e.target.closest("[data-mode]");
+    if (p) { pen = p.dataset.pen; return draw(); }
+    if (m) { mode = m.dataset.mode; pref.set("cattleView", mode); return draw(); }
+    bannerTap(e, banners);
+  };
   draw();
 }
 
@@ -664,19 +712,26 @@ async function cattleDetail(id) {
 }
 
 async function pens() {
-  await needLists("pens");
+  await needLists("pens", "cattle");
+  const inPen = (p) => S.cattle.filter((c) => c.pen_id === p.id && onFarm(c));
   view.innerHTML = `
     <div class="head"><h1>Pens</h1><button class="btn small" id="add">Add pen</button></div>
-    <section class="card"><ul class="list">${S.pens.length ? S.pens.map((p) => `
-      <li class="row" data-id="${p.id}"><span class="main"><span class="title">${esc(p.name)}</span>
-        <div class="sub">${[p.feed, p.last_cleaned ? "cleaned " + fmtDate(p.last_cleaned) : "not cleaned yet"].filter(Boolean).map(esc).join(" · ")}</div></span>
-        <span class="right"><b>${p.head}${p.capacity ? " / " + p.capacity : ""}</b> head
-          <div>${p.archived ? `<span class="tag archived">Archived</span>` : `<button class="btn ghost small" data-clean="${p.id}">Cleaned today</button>`}</div></span></li>`).join("")
-      : `<li class="empty">No pens yet. Add your first pen.</li>`}</ul></section>`;
+    ${S.pens.length ? `<div class="pengrid">${S.pens.map((p) => {
+      const here = inPen(p), pics = here.filter((c) => c.photo_id).slice(0, 5);
+      const full = p.capacity ? Math.min(100, Math.round(p.head / p.capacity * 100)) : 0;
+      return `<section class="card pen"><div class="head"><h2>${esc(p.name)}</h2>${p.archived ? `<span class="tag archived">Archived</span>` : ""}
+          <span class="count"><b>${p.head}</b>${p.capacity ? ` of ${p.capacity}` : ""} head</span></div>
+        ${p.capacity ? `<div class="fill ${p.head > p.capacity ? "over" : ""}"><i style="width:${full}%"></i></div>` : ""}
+        ${pics.length ? `<div class="faces">${pics.map((c) => `<a href="#cattle/${c.id}" aria-label="${esc(c.tag)}"><img src="${photoUrl(c.photo_id, true)}" alt="" loading="lazy"></a>`).join("")}</div>` : ""}
+        <p class="sub">${[p.feed, p.last_cleaned ? "Cleaned " + fmtDate(p.last_cleaned) : "Not cleaned yet"].filter(Boolean).map(esc).join(" · ")}</p>
+        <div class="penbtns">${here.length ? `<a class="btn small" href="#cattle?pen=${p.id}">See cattle</a>` : ""}
+          ${p.archived ? "" : `<button class="btn ghost small" data-clean="${p.id}">Cleaned today</button>`}
+          <button class="btn ghost small" data-id="${p.id}">Edit</button></div></section>`;
+    }).join("")}</div>` : `<p class="empty card">No pens yet. Add your first pen.</p>`}`;
   $("#add").onclick = () => add("pens", penFields(), "Add pen");
   view.onclick = async (e) => {
     const clean = e.target.closest("[data-clean]")?.dataset.clean;
-    if (clean) { e.stopPropagation(); await api("pens/" + clean, { method: "PUT", body: { last_cleaned: today() } }); toast("Marked as cleaned"); return route(); }
+    if (clean) { await api("pens/" + clean, { method: "PUT", body: { last_cleaned: today() } }); toast("Marked as cleaned"); return route(); }
     const id = e.target.closest("[data-id]")?.dataset.id;
     if (id) edit("pens", penFields(), "Edit pen", S.pens.find((p) => String(p.id) === id));
   };
@@ -1081,13 +1136,20 @@ async function more() {
 const TABS = [
   ["cattle", "Cattle"], ["pens", "Pens"], ["feeds", "Feeds"], ["money", "Money", isAdmin], ["more", "More"],
 ];
+const TABICON = {
+  cattle: "M7 8c-2.5 0-4-1.5-4-4M17 8c2.5 0 4-1.5 4-4M7 8h10l-1 8a4 4 0 0 1-8 0zM10 17h4",
+  pens: "M4 20V8M20 20V8M12 20V8M4 11h16M4 16h16",
+  feeds: "M7 8h10l2 11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1zM8 8l-1-4h10l-1 4M9 13h6",
+  money: "M3 7h18v11H3zM12 15a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+  more: "M4 7h16M4 12h16M4 17h16",
+};
 
 async function route() {
   const [path, qs] = (location.hash.slice(1) || "cattle").split("?");
   const params = new URLSearchParams(qs || "");
   const [section, id] = path.split("/");
   $("#tabs").innerHTML = TABS.filter(([, , show]) => !show || show())
-    .map(([k, l]) => `<a href="#${k}" class="${k === section || (k === "cattle" && (section === "home" || section === "compare")) || (k === "more" && section === "calendar") ? "on" : ""}">${l}</a>`).join("");
+    .map(([k, l]) => `<a href="#${k}" class="${k === section || (k === "cattle" && (section === "home" || section === "compare")) || (k === "more" && section === "calendar") ? "on" : ""}"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="${TABICON[k]}"/></svg>${l}</a>`).join("");
   view.onclick = view.ontouchstart = view.ontouchend = document.onkeydown = null;
   if (section !== "cattle" || !id) view.classList.remove("slide-next", "slide-prev");
   try {

@@ -2,6 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import Photo from '../../components/Photo.astro';
 import LatestGuides from '../../components/LatestGuides.astro';
+import TopicChips from '../../components/TopicChips.astro';
 import SponsorSlot from '../../components/SponsorSlot.astro';
 import LatestListings from '../../components/LatestListings.astro';
 import { href, langStaticPaths, useT, type Lang } from '../../i18n/utils';
@@ -22,46 +23,57 @@ const more = [
 
 <Base lang={lang}>
   <section class="hero">
-    <div class="container hero__grid">
-      <div class="hero__text">
-        <h1>{t('home.hero.title')}</h1>
-        <p class="lead">{t('home.hero.lead')}</p>
-        <div class="btn-row">
-          <a class="btn btn--primary" href={href(lang, '/learn')}>{t('home.hero.cta1')}</a>
-          <a class="btn btn--ghost" href={href(lang, '/market')}>{t('home.hero.cta2')}</a>
-        </div>
-      </div>
-      <div class="hero__art">
-        <Photo name="hero-brahman-lipa" lang={lang} eager sizes="(min-width: 900px) 540px, 100vw" />
+    <Photo name="farm-pen" lang={lang} eager credit={false} sizes="100vw" class="hero__photo" />
+    <div class="container hero__text">
+      <h1>{t('home.hero.title')}</h1>
+      <p>{t('home.hero.lead')}</p>
+      <div class="btn-row">
+        <a class="btn btn--straw" href={href(lang, '/learn')}>{t('home.hero.cta1')}</a>
+        <a class="btn btn--light" href={href(lang, '/market')}>{t('home.hero.cta2')}</a>
       </div>
     </div>
   </section>
 
   <section class="section">
-    <div class="container columns">
-      <div>
-        <div class="col-head">
-          <h2>{t('learn.title')}</h2>
-          <a class="more" href={href(lang, '/learn')}>{t('learn.back')} →</a>
-        </div>
-        <LatestGuides server:defer lang={lang}>
-          <p slot="fallback" class="muted">…</p>
-        </LatestGuides>
+    <div class="container">
+      <div class="col-head">
+        <h2>{t('learn.title')}</h2>
+        <a class="more" href={href(lang, '/learn')}>{t('learn.back')} →</a>
       </div>
+      <TopicChips lang={lang} />
+      <LatestGuides server:defer lang={lang}>
+        <p slot="fallback" class="muted">…</p>
+      </LatestGuides>
+    </div>
+  </section>
 
-      <div>
-        <div class="col-head">
-          <h2>{t('home.latest.title')}</h2>
-          <a class="more" href={href(lang, '/market')}>{t('home.latest.all')} →</a>
-        </div>
-        <LatestListings server:defer lang={lang}>
-          <p slot="fallback" class="muted">…</p>
-        </LatestListings>
-        <p style="margin-top:16px">
-          <a class="btn btn--primary btn--small" href={href(lang, '/market/new')}>{t('market.post')}</a>
-        </p>
-        <SponsorSlot server:defer lang={lang} placement="home" />
+  <section class="section section--tint">
+    <div class="container farm">
+      <div class="farm__photos">
+        <Photo name="farm-cane-clouds" lang={lang} sizes="(min-width: 860px) 280px, 50vw" />
+        <Photo name="farm-pen-morning" lang={lang} sizes="(min-width: 860px) 280px, 50vw" />
       </div>
+      <div>
+        <h2>{t('home.farm.title')}</h2>
+        <p class="lead">{t('home.farm.body')}</p>
+        <a class="btn btn--primary" href={href(lang, '/farm')}>{t('home.farm.cta')}</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="col-head">
+        <h2>{t('home.latest.title')}</h2>
+        <a class="more" href={href(lang, '/market')}>{t('home.latest.all')} →</a>
+      </div>
+      <LatestListings server:defer lang={lang}>
+        <p slot="fallback" class="muted">…</p>
+      </LatestListings>
+      <p style="margin-top:16px">
+        <a class="btn btn--primary btn--small" href={href(lang, '/market/new')}>{t('market.post')}</a>
+      </p>
+      <SponsorSlot server:defer lang={lang} placement="home" />
     </div>
   </section>
 
@@ -81,17 +93,6 @@ const more = [
     </div>
   </section>
 
-  <section class="section">
-    <div class="container farm">
-      <Photo name="farm-borongan" lang={lang} sizes="(min-width: 860px) 540px, 100vw" />
-      <div>
-        <h2>{t('home.farm.title')}</h2>
-        <p class="lead">{t('home.farm.body')}</p>
-        <a class="btn btn--ghost" href={href(lang, '/farm')}>{t('home.farm.cta')}</a>
-      </div>
-    </div>
-  </section>
-
   <section class="join">
     <div class="container join__inner">
       <div>
@@ -104,41 +105,65 @@ const more = [
 </Base>
 
 <style>
+  /* Phones: photo on top, text below it. Wider screens: text over the photo. */
   .hero {
-    background: var(--green-50);
-    border-bottom: 1px solid var(--border);
-    padding: 32px 0 40px;
+    background: var(--green-900);
+    color: #fff;
   }
-  .hero__grid {
-    display: grid;
-    gap: 28px;
-    align-items: center;
+  .hero :global(.hero__photo img) {
+    border-radius: 0;
+  }
+  .hero__text {
+    padding-block: 22px 30px;
   }
   .hero h1 {
-    font-size: clamp(2.1rem, 5.2vw, 3.4rem);
-    margin-bottom: 0.35em;
+    font-size: clamp(2rem, 5.2vw, 3.6rem);
+    max-width: 17ch;
+    margin-bottom: 0.3em;
+    color: #fff;
   }
-  .hero .lead {
-    margin-bottom: 1.4em;
+  .hero p {
+    font-size: 1.1rem;
+    max-width: 46ch;
+    margin-bottom: 1.2em;
   }
-  @media (min-width: 900px) {
+  @media (min-width: 760px) {
     .hero {
-      padding: 56px 0;
+      position: relative;
+      display: grid;
+      align-items: center;
+      min-height: 540px;
     }
-    .hero__grid {
-      grid-template-columns: 1.1fr 1fr;
-      gap: 48px;
+    .hero :global(.hero__photo),
+    .hero :global(.hero__photo img) {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .hero :global(.hero__photo img) {
+      aspect-ratio: auto;
+      object-position: 50% 45%;
+    }
+    .hero::after {
+      /* Darkens the side the text is on, and leaves the cattle clear */
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to right, rgba(15, 42, 25, 0.95) 25%, rgba(15, 42, 25, 0.75) 45%, rgba(15, 42, 25, 0) 72%);
+    }
+    .hero__text {
+      position: relative;
+      z-index: 1;
     }
   }
-  .columns {
-    display: grid;
-    gap: 40px;
+  .btn--light {
+    border-color: #fff;
+    color: #fff;
   }
-  @media (min-width: 900px) {
-    .columns {
-      grid-template-columns: 1.4fr 1fr;
-      gap: 56px;
-    }
+  .btn--light:hover {
+    background: #fff;
+    color: var(--green-900);
   }
   .col-head {
     display: flex;
@@ -182,11 +207,16 @@ const more = [
       gap: 48px;
     }
   }
+  .farm__photos {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
   .join {
     /* Photo behind a dark green overlay keeps the white text readable. */
     background:
       linear-gradient(rgba(20, 56, 34, 0.86), rgba(20, 56, 34, 0.86)),
-      url('/images/photos/cow-catanduanes-1600.webp') center 60% / cover;
+      url('/images/photos/farm-corn-field-1600.webp') center 60% / cover;
     color: #dcebdf;
     padding: 56px 0;
   }

@@ -5,3 +5,7 @@
 3. Copy `out/*.webp` to `public/images/photos/`, and add each photo's credit to `src/lib/photos.ts`.
 
 Requires Python with `pillow` and `numpy` (`python3 -m venv venv && venv/bin/pip install pillow numpy`). Run from a scratch folder, not inside the repo. Keep downloaded originals out of git.
+
+## Our own farm photos
+
+Put originals in `assets/incoming/photos/`, add a line to `PHOTOS` in `own.py`, and run it from the repo root (also needs `pillow-heif`). Check the crop for faces and number plates, then add the photo to `src/lib/photos.ts`.

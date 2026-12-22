@@ -40,3 +40,6 @@ money-olan-bakahan/
 *.xlsx
 *.xls
 *.csv
+
+# Python
+__pycache__/

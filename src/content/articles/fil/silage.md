@@ -52,6 +52,11 @@ Tabasin nang medyo mataas para walang masamang lupa. Nagdadala ng maling bacteri
 
 Ang payo ng PCC ay tadtarin nang mga 1 hanggang 2 sentimetro. Mas nasisiksik ang maiikling piraso kaya mas maraming hangin ang napapalabas. Pinakamabilis ang forage chopper, pero puwede ang itak sa maliit na batch kung may katulong ka. Tadtarin at isilid sa parehong araw. May pag-aaral na binanggit ng Feedipedia kung saan pumangit ang pag-asim ng Napier nang pinalipas muna ang isang araw bago sinarhan.
 
+<figure>
+<img src="/images/photos/farm-chopping-800.webp" alt="Dalawang berdeng chopper sa harap ng silong puno ng tinadtad na mais" width="800" height="533" loading="lazy">
+<figcaption>Dalawang chopper na de-makina sa bukana ng silo namin, Disyembre 2026.</figcaption>
+</figure>
+
 ## Mga lalagyan para sa maliit na bukid
 
 Tatlong klase ng silo ang nakalista ng PCC para sa maliit na bukid: drum, plastic bag, o hukay.
@@ -69,6 +74,11 @@ Dito kadalasan nagkakatalo kung magiging maganda o masisira ang silage.
 3. Punuin hanggang itaas para kaunti lang ang bakanteng espasyo.
 4. Sarhan nang husto para walang hangin o tubig-ulan na makapasok. Itali nang mahigpit ang bag, pilipitin ang leeg at itali ulit. Sa paraan ng FAO, isinisilid pa ang bawat bag sa pangalawa at pangatlong bag.
 5. Patungan ng mabigat. Ang mungkahi ng PCC ay lumang gulong, kahoy o hollow blocks.
+
+<figure>
+<img src="/images/photos/farm-silo-lined-800.webp" alt="Silo na may plastic na trapal, dinaganan ng gulong, hollow blocks at mga sako" width="800" height="533" loading="lazy">
+<figcaption>Ang sarili naming silo, Setyembre 2026. Lumang gulong, hollow blocks at mga sako ang pandagan sa plastic.</figcaption>
+</figure>
 
 ## Molasses
 

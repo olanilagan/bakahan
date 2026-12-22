@@ -2,6 +2,7 @@
 import '../styles/global.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
+import TabBar from '../components/TabBar.astro';
 import { LANGS, switchLangPath, useT, type Lang } from '../i18n/utils';
 import { PHOTOS, type PhotoKey } from '../lib/photos';
 
@@ -15,7 +16,7 @@ interface Props {
   /** Set for guides: shows as an article, with its publish date, when shared. */
   article?: { published: Date; modified?: Date };
 }
-const { lang, title, description, noindex = false, image = 'hero-brahman-lipa', article } = Astro.props;
+const { lang, title, description, noindex = false, image = 'farm-pen', article } = Astro.props;
 const t = useT(lang);
 const fullTitle = title ? `${title} · Bakahan` : `Bakahan · ${t('site.tagline')}`;
 const desc = description ?? t('site.description');
@@ -30,7 +31,7 @@ const ogImageAlt = PHOTOS[image].alt[lang];
 <html lang={lang === 'fil' ? 'fil' : 'en'}>
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{fullTitle}</title>
     <meta name="description" content={desc} />
     <link rel="canonical" href={canonical} />
@@ -76,5 +77,6 @@ const ogImageAlt = PHOTOS[image].alt[lang];
       <slot />
     </main>
     <Footer lang={lang} />
+    <TabBar lang={lang} />
   </body>
 </html>

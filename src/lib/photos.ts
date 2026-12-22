@@ -1,10 +1,12 @@
-// Photos used on the site, with the credit each license requires.
+// Photos used on the site. Our own farm photos have a "taken" month; the rest are from
+// Wikimedia Commons, with the credit each license requires.
 // Files live in public/images/photos/<key>-800.webp and <key>-1600.webp.
-// All were colour-graded to the site palette (see docs/decisions.md), so they
-// are marked "modified"; CC BY-SA derivatives stay under the same license.
+// All were colour-graded to the site palette (see docs/decisions.md). The Commons ones
+// are therefore "modified"; CC BY-SA derivatives stay under the same license.
+// scripts/photos/own.py prepares our own photos (crop, grade, no GPS data).
 import type { Lang } from '../i18n/utils';
 
-export interface Photo {
+export interface CommonsPhoto {
   alt: Record<Lang, string>;
   author: string;
   license: string;
@@ -13,7 +15,47 @@ export interface Photo {
   place: string;
 }
 
+/** A photo taken by us. "taken" is YYYY-MM. */
+export interface OwnPhoto {
+  alt: Record<Lang, string>;
+  taken: string;
+}
+
+export type Photo = CommonsPhoto | OwnPhoto;
+export const isOwn = (p: Photo): p is OwnPhoto => 'taken' in p;
+const own = (taken: string, en: string, fil: string): OwnPhoto => ({ taken, alt: { en, fil } });
+
 export const PHOTOS = {
+  'farm-cane': own('2025-01', 'Tall sugarcane under a wide cloudy sky', 'Matataas na tubo sa ilalim ng maulap na langit'),
+  'farm-cane-clouds': own('2026-01', 'A sugarcane field beside a concrete road, with dark clouds above', 'Taniman ng tubo sa tabi ng sementadong daan, may maitim na ulap sa itaas'),
+  'farm-layout': own('2026-06', 'A cleared field with sticks and string marking a corner', 'Nalinis na bukid na may patpat at taling nagmamarka ng kanto'),
+  'farm-boards': own('2026-06', 'Workers setting wooden boards around a rectangle on the grass', 'Mga trabahador na naglalagay ng tabla sa palibot ng parihabang sukat sa damuhan'),
+  'farm-plan': own('2026-06', 'A 3D drawing of a cattle pen with a roof over a long feed trough and a water trough on the short side', '3D na drowing ng kural na may bubong sa ibabaw ng mahabang pakainan at inuman sa maikling gilid'),
+  'farm-silo-walls': own('2026-07', 'Hollow block silo walls and the first pen posts at the edge of a field', 'Mga pader ng silo na hollow blocks at mga unang poste ng kural sa gilid ng bukid'),
+  'farm-pen-walls': own('2026-08', 'Low block walls and steel posts of an unfinished cattle pen', 'Mababang pader at mga posteng bakal ng kural na hindi pa tapos'),
+  'farm-corn-damage': own('2026-08', 'A young corn plant with ragged holes eaten in its leaves', 'Batang mais na butas-butas ang dahon dahil sa kinain ng uod'),
+  'farm-corn-field': own('2026-08', 'A green field of corn running back to a line of trees', 'Luntiang taniman ng mais hanggang sa hanay ng mga puno'),
+  'farm-corn-height': own('2026-09', 'A hand holding a tape measure up against corn in tassel', 'Kamay na may hawak na metro sa tabi ng mais na may bulaklak na'),
+  'farm-corn-ear': own('2026-09', 'An ear of corn with dark silk on the plant', 'Bunga ng mais na may maitim na buhok, nasa puno pa'),
+  'farm-silo-lined': own('2026-09', 'A silo covered in plastic sheeting, held down by tyres, hollow blocks and sacks', 'Silo na may plastic na trapal, dinaganan ng gulong, hollow blocks at mga sako'),
+  'farm-corn-truck': own('2026-09', 'A small truck piled high with whole green corn plants', 'Maliit na trak na punong-puno ng buong puno ng mais'),
+  'farm-silo-filling': own('2026-09', 'Chopped corn flying from a chopper into a plastic-lined silo', 'Tinadtad na mais na lumilipad mula sa chopper papasok sa silong may plastic'),
+  'farm-ploughed': own('2026-10', 'Freshly ploughed dark soil with people working at the far end', 'Bagong araro na maitim na lupa, may mga nagtatrabaho sa dulo'),
+  'farm-floor-pour': own('2026-10', 'Workers pouring a concrete floor over steel bars, beside a long feed trough', 'Mga trabahador na nagbubuhos ng sementong sahig sa ibabaw ng bakal, sa tabi ng mahabang pakainan'),
+  'farm-floor-done': own('2026-10', 'A new concrete pen floor with a grid of grooves pressed into it', 'Bagong sementong sahig ng kural na may mga guhit na parang parilya'),
+  'farm-water-trough': own('2026-10', 'A water trough being built from hollow blocks along the side of the pen', 'Inuman na ginagawa mula sa hollow blocks sa gilid ng kural'),
+  'farm-silage': own('2026-11', 'Yellow-brown chopped corn silage in an open sack', 'Manilaw-nilaw at kayumangging silage na mais sa bukas na sako'),
+  'farm-choosing': own('2026-12', 'A light grey Brahman-type bull with a rope halter standing in a yard', 'Mapusyaw na abong toro na lahing Brahman, may taling lubid, nakatayo sa bakuran'),
+  'farm-brahman': own('2026-12', 'Close view of a white Brahman-type bull with a hump, long ears and a red ear tag', 'Malapitang kuha ng puting toro na lahing Brahman na may umbok, mahabang tainga at pulang ear tag'),
+  'farm-ear-tag': own('2026-12', 'Two white cattle with rope halters at a rail, one with a red ear tag', 'Dalawang puting baka na may taling lubid sa may harang, may pulang ear tag ang isa'),
+  'farm-pen-morning': own('2026-12', 'The finished pen in early morning light, roofed along the feed trough', 'Ang tapos na kural sa umaga, may bubong sa tapat ng pakainan'),
+  'farm-first-cattle': own('2026-12', 'Two cattle eating cut greens from the trough of a new pen', 'Dalawang bakang kumakain ng tinabas na damo sa pakainan ng bagong kural'),
+  'farm-feeding': own('2026-12', 'Cattle lined up along a concrete trough filled with fresh cut greens', 'Mga bakang nakahanay sa sementong pakainan na puno ng sariwang damo'),
+  'farm-drinking': own('2026-12', 'A blue plastic drum cut in half and filled with water at the end of the feed trough', 'Asul na plastic na drum na hinati at nilagyan ng tubig sa dulo ng pakainan'),
+  'farm-shade': own('2026-12', 'Cattle lying in the shade of a net and a metal roof', 'Mga bakang nakahiga sa lilim ng net at yerong bubong'),
+  'farm-resting': own('2026-12', 'A young white bull lying down inside the feed trough', 'Batang puting toro na nakahiga sa loob ng pakainan'),
+  'farm-chopping': own('2026-12', 'Two green choppers in front of a silo filled with chopped corn', 'Dalawang berdeng chopper sa harap ng silong puno ng tinadtad na mais'),
+  'farm-pen': own('2026-12', 'White Brahman-type cattle standing in an open concrete pen under a cloudy sky', 'Mga puting baka na lahing Brahman sa bukas na sementong kural, maulap ang langit'),
   'hero-brahman-lipa': {
     alt: { en: 'A white Brahman cow standing by a road near Lipa, Batangas, with green hills behind', fil: 'Isang puting Brahman na nakatayo sa tabi ng daan malapit sa Lipa, Batangas, may berdeng bundok sa likod' },
     author: 'Fiszi37',
@@ -123,19 +165,34 @@ export type PhotoKey = keyof typeof PHOTOS;
 
 /** Cover photo for each guide (by slug). */
 export const GUIDE_COVERS: Record<string, PhotoKey> = {
-  'getting-started': 'farm-borongan',
-  breeds: 'brahman-taal',
-  fattening: 'cow-bohol-tethered',
-  feeding: 'farmers-rice-straw',
+  'getting-started': 'farm-boards',
+  breeds: 'farm-brahman',
+  fattening: 'farm-pen',
+  feeding: 'farm-feeding',
   health: 'brahman-drinking',
-  business: 'brahman-bulls-paddock',
+  business: 'farm-pen-morning',
   markets: 'kabakahan-arch',
   support: 'farmer-bohol',
-  paiwi: 'native-cow',
-  housing: 'brahman-grey-bull',
-  weighing: 'hero-brahman-lipa',
-  silage: 'maize-silage',
-  'heat-stress': 'cow-catanduanes',
+  paiwi: 'cow-bohol-tethered',
+  housing: 'farm-floor-pour',
+  weighing: 'farm-resting',
+  silage: 'farm-silo-filling',
+  'forage-planting': 'farm-corn-field',
+  'heat-stress': 'farm-shade',
+  records: 'farm-ear-tag',
+  transport: 'brahman-bulls-paddock',
+  typhoon: 'farm-cane',
+  breeding: 'brahman-taal',
+  'calf-care': 'native-cow',
+  manure: 'farm-ploughed',
+  'buying-feeder-cattle': 'farm-choosing',
+  'water-supply': 'farm-drinking',
+  'dry-season-feeding': 'farm-chopping',
+  'quarantine-new-animals': 'farm-first-cattle',
+  'choosing-a-bull': 'brahman-grey-bull',
+  'cattle-under-coconut': 'farm-borongan',
+  'meat-inspection': 'hero-brahman-lipa',
+  'livestock-insurance': 'cow-catanduanes',
 };
 
 export function photoSrc(key: PhotoKey, width: 800 | 1600 = 800): string {

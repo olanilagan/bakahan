@@ -52,6 +52,11 @@ Cut a little above the ground so you don't pick up soil. Soil in silage brings i
 
 PCC recommends chopping to about 1 to 2 cm. Short pieces pack tighter and squeeze out more air. A forage chopper is fastest, but an itak works for small batches if you have helpers. Chop and fill the same day. A study cited by Feedipedia found that waiting a day before sealing Napier gave poor fermentation.
 
+<figure>
+<img src="/images/photos/farm-chopping-800.webp" alt="Two green choppers in front of a silo filled with chopped corn" width="800" height="533" loading="lazy">
+<figcaption>Two engine-driven choppers at the mouth of our silo, December 2026.</figcaption>
+</figure>
+
 ## Containers for a small farm
 
 PCC lists three kinds of silo for small farms: a drum, a plastic bag, or a pit.
@@ -69,6 +74,11 @@ This is where most silage succeeds or fails.
 3. Fill to the top so there is little empty space.
 4. Seal completely so no air or rainwater gets in. Tie bags tightly, twist the neck and tie again. FAO's small-bag method puts each filled bag inside a second and third bag.
 5. Put weight on top. PCC suggests old tires, wood or hollow blocks.
+
+<figure>
+<img src="/images/photos/farm-silo-lined-800.webp" alt="A silo covered in plastic sheeting, held down by tyres, hollow blocks and sacks" width="800" height="533" loading="lazy">
+<figcaption>Our own silo, September 2026. Old tyres, hollow blocks and filled sacks hold the plastic down.</figcaption>
+</figure>
 
 ## Molasses
 

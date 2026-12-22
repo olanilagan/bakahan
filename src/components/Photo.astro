@@ -1,8 +1,8 @@
 ---
 // A responsive photo with a short credit line. The browser picks the 800px or
 // 1600px file depending on screen size (srcset), so phones download less.
-import { PHOTOS, photoSrc, type PhotoKey } from '../lib/photos';
-import type { Lang } from '../i18n/utils';
+import { PHOTOS, isOwn, photoSrc, type Photo, type PhotoKey } from '../lib/photos';
+import { formatMonth, type Lang } from '../i18n/utils';
 
 interface Props {
   name: PhotoKey;
@@ -10,10 +10,12 @@ interface Props {
   sizes?: string;
   eager?: boolean;
   credit?: boolean;
+  /** Shown instead of the credit line. Only for our own photos: licensed ones need their credit. */
+  caption?: string;
   class?: string;
 }
-const { name, lang, sizes = '(min-width: 1120px) 1120px, 100vw', eager = false, credit = true, class: cls } = Astro.props;
-const p = PHOTOS[name];
+const { name, lang, sizes = '(min-width: 1120px) 1120px, 100vw', eager = false, credit = true, caption, class: cls } = Astro.props;
+const p: Photo = PHOTOS[name];
 ---
 
 <figure class:list={['photo', cls]}>
@@ -29,11 +31,14 @@ const p = PHOTOS[name];
     decoding="async"
   />
   {
-    credit && (
-      <figcaption>
-        {p.place}. Photo: {p.author}, <a href={p.source} rel="noopener" target="_blank">{p.license}</a>
-      </figcaption>
-    )
+    credit &&
+      (isOwn(p) ? (
+        <figcaption>{caption ?? `${lang === 'fil' ? 'Litrato' : 'Photo'}: Bakahan, ${formatMonth(lang, p.taken)}`}</figcaption>
+      ) : (
+        <figcaption>
+          {p.place}. Photo: {p.author}, <a href={p.source} rel="noopener" target="_blank">{p.license}</a>
+        </figcaption>
+      ))
   }
 </figure>
 

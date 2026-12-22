@@ -1,0 +1,71 @@
+---
+// Phones only: the main sections stay one tap away at the bottom of the screen.
+// Everything else is in the menu at the top (Header.astro).
+import { href, useT, type Lang } from '../i18n/utils';
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const t = useT(lang);
+const path = Astro.url.pathname;
+const tabs = [
+  { path: '/learn', label: t('nav.learn'), icon: 'M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z' },
+  { path: '/market', label: t('nav.marketShort'), icon: 'M4 10v10h16V10M3 10l2-6h14l2 6zM9 20v-6h6v6' },
+  { path: '/prices', label: t('nav.prices'), icon: 'M4 20h16M7 16v-4M12 16V6M17 16V9' },
+  { path: '/directory', label: t('nav.directory'), icon: 'M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z' },
+  { path: '/farm', label: t('nav.farmShort'), icon: 'M3 20V9M21 20V9M3 12h18M3 16h18M9 20V9M15 20V9' },
+];
+---
+
+<nav class="tabbar" aria-label={t('nav.menu')}>
+  {
+    tabs.map((tab) => (
+      <a href={href(lang, tab.path)} aria-current={path.startsWith(`/${lang}${tab.path}/`) ? 'page' : undefined}>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={tab.icon} /></svg>
+        <span>{tab.label}</span>
+      </a>
+    ))
+  }
+</nav>
+
+<style>
+  .tabbar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 40;
+    display: flex;
+    background: var(--white);
+    border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .tabbar a {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    padding: 8px 2px 7px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+  .tabbar svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .tabbar a[aria-current='page'] {
+    color: var(--green-700);
+    box-shadow: inset 0 3px 0 var(--green-700);
+  }
+  @media (min-width: 760px) {
+    .tabbar {
+      display: none;
+    }
+  }
+</style>

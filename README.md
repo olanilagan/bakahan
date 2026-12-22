@@ -36,6 +36,7 @@ npm run deploy                # build, apply DB migrations, upload
 | Task | Where |
 | --- | --- |
 | Edit or add a guide | `src/content/articles/en/<slug>.md` and the same slug in `fil/` |
+| Add our own farm photos | `scripts/photos/README.md`, then a chapter in `src/pages/[lang]/farm.astro` |
 | Change interface text | `src/i18n/ui.ts` (both languages side by side) |
 | Change colours and fonts | `src/styles/global.css` (tokens at the top) |
 | Change the database | Add a new file in `migrations/`, then `npm run db:migrate:remote` |

@@ -55,6 +55,11 @@ Each photo gets the same gentle grade: green-tinted shadows and warm highlights,
 
 Photos are served as 800px and 1600px WebP files via `srcset`, so phones download the smaller one.
 
+### 12b. Our own farm photos come first (December 2026)
+Once the farm had photos, they replaced most stock photos. `scripts/photos/own.py` crops, grades and writes them without camera metadata, because phone photos carry the farm's GPS position. Crops leave out faces and number plates, and the site doesn't name the town. The Our farm page is a dated story and only states what the photos and their dates show.
+
+Guides are now photo tiles with topic links (`?cat=`), and phones get a tab bar for the five main sections.
+
 ### 13. Email: Cloudflare Email Routing plus a contact form
 Email Routing only forwards mail; it does not host mailboxes. `inquiries@` and `invest@` forward to the owner's Gmail. Replying "as" those addresses (Gmail "Send mail as", Zoho or Google Workspace) is deferred.
 

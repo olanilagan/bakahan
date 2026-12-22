@@ -1,7 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
 import { langStaticPaths, useT, type Lang } from '../../i18n/utils';
-import { PHOTOS, photoSrc, type Photo, type PhotoKey } from '../../lib/photos';
+import { PHOTOS, isOwn, photoSrc, type CommonsPhoto, type Photo, type PhotoKey } from '../../lib/photos';
 
 export const prerender = true;
 export const getStaticPaths = langStaticPaths;
@@ -10,9 +10,9 @@ const lang = Astro.params.lang as Lang;
 const t = useT(lang);
 const intro =
   lang === 'fil'
-    ? 'Ang mga litrato sa site na ito ay mula sa Wikimedia Commons, sa ilalim ng mga lisensyang nakalista sa ibaba. Inayos namin ang kulay ng bawat litrato para tumugma sa itsura ng site. Ang mga binagong litrato na may lisensyang CC BY-SA ay ibinabahagi rin sa ilalim ng parehong lisensya.'
-    : 'Photos on this site come from Wikimedia Commons, under the licenses listed below. We adjusted the colours of each photo to match the site. Modified photos under CC BY-SA licenses are shared under the same license.';
-const entries = Object.entries(PHOTOS) as [PhotoKey, Photo][];
+    ? 'Kami ang kumuha ng mga litrato ng aming bakahan. Ang iba ay mula sa Wikimedia Commons, sa ilalim ng mga lisensyang nakalista sa ibaba. Inayos namin ang kulay ng bawat litrato para tumugma sa itsura ng site. Ang mga binagong litrato na may lisensyang CC BY-SA ay ibinabahagi rin sa ilalim ng parehong lisensya.'
+    : 'We took the photos of our farm ourselves. The others come from Wikimedia Commons, under the licenses listed below. We adjusted the colours of each photo to match the site. Modified photos under CC BY-SA licenses are shared under the same license.';
+const entries = (Object.entries(PHOTOS) as [PhotoKey, Photo][]).filter((e): e is [PhotoKey, CommonsPhoto] => !isOwn(e[1]));
 ---
 
 <Base lang={lang} title={t('credits.title')}>

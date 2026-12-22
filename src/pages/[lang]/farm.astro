@@ -1,8 +1,10 @@
 ---
-// Showcase of the owner's own cattle fattening farm.
-// TODO(owner): replace the placeholder story, add the farm's name, location and photos.
+// The story of our own farm, told with dated photos. Each chapter only says what the
+// photos and their dates show. To add one: prepare the photo with scripts/photos/own.py,
+// add it to src/lib/photos.ts, then add a chapter below in both languages.
 import Base from '../../layouts/Base.astro';
 import Photo from '../../components/Photo.astro';
+import type { PhotoKey } from '../../lib/photos';
 import { href, langStaticPaths, useT, type Lang } from '../../i18n/utils';
 
 export const prerender = true;
@@ -11,107 +13,293 @@ export const getStaticPaths = langStaticPaths;
 const lang = Astro.params.lang as Lang;
 const t = useT(lang);
 
-const copy = {
+interface Chapter {
+  id: string;
+  when: string;
+  title: string;
+  text: string[];
+  photos: [PhotoKey, string][]; // the first one is shown large
+}
+
+const story: Record<Lang, { lead: string; whyTitle: string; why: string; jump: string; chapters: Chapter[]; nextTitle: string; next: [string, string][]; followTitle: string; follow: string }> = {
   en: {
-    lead: 'Bakahan began with our own cattle fattening farm. It is being built now, and we will post progress and real numbers here.',
+    lead: 'In January 2026 this was a sugarcane field. By December it had a pen, a silo and our first cattle. These are our own photos, in the order things happened.',
     whyTitle: 'Why we started',
     why: 'We think cattle raising can be a steady business for Filipino families if it is run carefully and with good records. We started our own farm to learn how to do it properly, and to show others what it takes.',
-    planTitle: 'What we are building',
-    plan: [
-      ['Pens and shade', 'A covered feedlot with clean floors, good drainage, and plenty of shade and fresh water.'],
-      ['Our own forage', 'Napier and other grasses planted beside the pens, so we can cut and carry fresh feed every day.'],
-      ['Brahman-cross feeders', 'Young, healthy animals bought from trusted sources, quarantined, dewormed, and weighed on arrival.'],
-      ['Records for everything', 'Weights, feed, costs and sales, all recorded. This is how we will know if we are really making money.'],
+    jump: 'Go to a month',
+    chapters: [
+      {
+        id: 'cane',
+        when: 'January',
+        title: 'A field of sugarcane',
+        text: ['This is the land before the farm. The cane was taller than a person and ran right up to the road.'],
+        photos: [
+          ['farm-cane-clouds', 'The field in January 2026'],
+          ['farm-cane', 'The same field a year earlier, January 2025'],
+        ],
+      },
+      {
+        id: 'layout',
+        when: 'June',
+        title: 'Marking out the pen',
+        text: [
+          'By June the cane was gone. We marked the corners with sticks and string, and nine days later the workers were setting up boards to keep the lines straight.',
+          'The pen was drawn on the computer too. The roof covers only the feeding side. The feed trough runs along it, the water trough is on the short side, and pipe rails go around an open floor.',
+        ],
+        photos: [
+          ['farm-boards', 'Boards up, 15 June'],
+          ['farm-layout', 'String and sticks, 6 June'],
+          ['farm-plan', 'The drawing we built from'],
+        ],
+      },
+      {
+        id: 'walls',
+        when: 'July',
+        title: 'Silo walls, then the pen',
+        text: ['The hollow block walls of the silo were standing by early July, with the first posts of the pen beside them. A month later the pen had its low walls and a row of roof posts.'],
+        photos: [
+          ['farm-pen-walls', 'The pen on 2 August, with the silo behind it'],
+          ['farm-silo-walls', 'The silo on 5 July'],
+        ],
+      },
+      {
+        id: 'corn',
+        when: 'August',
+        title: 'Corn, and the worms that came with it',
+        text: [
+          'While the pen was going up, corn was growing for silage. On 10 August some of the plants had ragged holes in the leaves. It looks like the work of fall armyworm, which feeds down in the heart of young corn.',
+          'The field still came through. By 21 August it was green from end to end, and by the start of September it was in tassel at about six feet.',
+        ],
+        photos: [
+          ['farm-corn-field', 'The field on 21 August'],
+          ['farm-corn-damage', 'Eaten leaves, 10 August'],
+          ['farm-corn-height', 'Measuring on 1 September'],
+          ['farm-corn-ear', 'Ears filling, 5 September'],
+        ],
+      },
+      {
+        id: 'silage',
+        when: 'September',
+        title: 'Filling the silo',
+        text: [
+          'On 17 September the corn was cut and trucked in whole, then fed through a chopper that throws it straight into the silo. The walls are lined with plastic. Old tyres, hollow blocks and sacks keep the cover pressed down so air stays out.',
+        ],
+        photos: [
+          ['farm-silo-filling', 'Chopped corn going in, 17 September'],
+          ['farm-corn-truck', 'A load from the field, the same morning'],
+          ['farm-silo-lined', 'Plastic and weights, 15 September'],
+        ],
+      },
+      {
+        id: 'floor',
+        when: 'October',
+        title: 'Pouring the floor',
+        text: [
+          'The pen floor was poured over steel bars on 8 October. A grid was pressed into the concrete so the cattle have something to grip when it is wet. The water trough on the short side came after that.',
+          'The ground was ploughed again the same month.',
+        ],
+        photos: [
+          ['farm-floor-pour', 'Pouring day, 8 October'],
+          ['farm-floor-done', 'The floor a day later'],
+          ['farm-water-trough', 'Building the water trough, 28 October'],
+          ['farm-ploughed', 'Ploughing, 3 October'],
+        ],
+      },
+      {
+        id: 'cattle',
+        when: 'December',
+        title: 'The first cattle',
+        text: [
+          'At the end of November we took out a sack of silage to look at it, a little over ten weeks after filling. On 1 December we went to look at Brahman-type bulls. By 6 December the first of them were eating at our trough.',
+          'They had fresh cut greens at first, and silage by the middle of the month. A shade net went up next to the roof. On 17 December the choppers were running again, filling the silo with more corn.',
+        ],
+        photos: [
+          ['farm-first-cattle', 'Early morning, 6 December'],
+          ['farm-choosing', 'Looking at bulls, 1 December'],
+          ['farm-feeding', 'Fresh greens in the trough, 10 December'],
+          ['farm-resting', 'Lying down in the feed, 15 December'],
+          ['farm-silage', 'The first silage out, 28 November'],
+          ['farm-chopping', 'Filling again, 17 December'],
+        ],
+      },
     ],
-    stepsTitle: 'Where we are',
-    steps: [
-      ['done', 'Planning and learning', 'Visiting farms and markets, and studying fattening and feeds.'],
-      ['now', 'Building the farm', 'Pens, water, forage area. Happening now.'],
-      ['next', 'First batch of cattle', 'Our first group of feeders arrives.'],
-      ['next', 'First harvest and sharing results', 'We will publish our real numbers here.'],
+    nextTitle: 'What comes next',
+    next: [
+      ['Weighing and records', 'Weights, feed, costs and sales, all written down. This is how we will know if the farm is really making money.'],
+      ['The first sale', 'When the first animals are sold, we will publish our real numbers here.'],
     ],
     followTitle: 'Follow along',
-    follow: 'Members get updates from the farm as it is built and stocked.',
+    follow: 'Membership is free, and members get updates from the farm.',
   },
   fil: {
-    lead: 'Nagsimula ang Bakahan sa sarili naming farm ng pagpapataba ng baka. Itinatayo na ito ngayon, at ipo-post namin dito ang progreso at ang totoong numero.',
+    lead: 'Noong Enero 2026, tubuhan pa ito. Pagdating ng Disyembre, may kural na, may silo, at nandito na ang mga una naming baka. Kami ang kumuha ng mga litratong ito, at nakaayos ayon sa pagkakasunod ng mga nangyari.',
     whyTitle: 'Bakit kami nagsimula',
     why: 'Naniniwala kami na ang pagbababaka ay puwedeng maging maganda at matatag na negosyo para sa pamilyang Pilipino, kung gagawin nang maingat at may maayos na rekord. Nagsimula kami ng sariling farm para matutunan ito nang tama, at para maipakita sa iba kung ano talaga ang kailangan.',
-    planTitle: 'Ano ang itinatayo namin',
-    plan: [
-      ['Kural at silungan', 'Feedlot na may bubong, malinis na sahig, maayos na daluyan ng tubig, at maraming lilim at malinis na inumin.'],
-      ['Sariling pakain', 'Napier at iba pang damo na nakatanim sa tabi ng kural, para may sariwang pakain araw-araw.'],
-      ['Brahman-cross na feeder', 'Bata at malulusog na hayop mula sa mapagkakatiwalaang source, naka-quarantine, napurga, at tinimbang pagdating.'],
-      ['Rekord ng lahat', 'Timbang, feeds, gastos at benta, lahat naka-record. Dito namin malalaman kung talagang kumikita kami.'],
+    jump: 'Pumunta sa buwan',
+    chapters: [
+      {
+        id: 'cane',
+        when: 'Enero',
+        title: 'Tubuhan pa noon',
+        text: ['Ito ang lupa bago naging bakahan. Mas mataas pa sa tao ang tubo, at abot hanggang sa tabi ng daan.'],
+        photos: [
+          ['farm-cane-clouds', 'Ang bukid noong Enero 2026'],
+          ['farm-cane', 'Ang bukid ding iyon isang taon bago nito, Enero 2025'],
+        ],
+      },
+      {
+        id: 'layout',
+        when: 'Hunyo',
+        title: 'Pagsusukat ng kural',
+        text: [
+          'Pagdating ng Hunyo, wala na ang tubo. Minarkahan namin ng patpat at tali ang mga kanto, at pagkaraan ng siyam na araw, naglalagay na ng tabla ang mga trabahador para diretso ang mga linya.',
+          'Idinrowing din sa computer ang kural. Sa gilid lang ng pakainan ang bubong. Nasa ilalim nito ang mahabang pakainan, nasa maikling gilid ang inuman, at tubo na bakal ang bakod sa palibot ng bukas na sahig.',
+        ],
+        photos: [
+          ['farm-boards', 'May mga tabla na, Hunyo 15'],
+          ['farm-layout', 'Tali at patpat, Hunyo 6'],
+          ['farm-plan', 'Ang drowing na sinundan namin'],
+        ],
+      },
+      {
+        id: 'walls',
+        when: 'Hulyo',
+        title: 'Pader ng silo, saka ang kural',
+        text: ['Nakatayo na ang mga pader ng silo na hollow blocks noong unang linggo ng Hulyo, at nasa tabi nito ang mga unang poste ng kural. Makalipas ang isang buwan, may mababang pader na ang kural at nakahilera na ang mga poste ng bubong.'],
+        photos: [
+          ['farm-pen-walls', 'Ang kural noong Agosto 2, nasa likod ang silo'],
+          ['farm-silo-walls', 'Ang silo noong Hulyo 5'],
+        ],
+      },
+      {
+        id: 'corn',
+        when: 'Agosto',
+        title: 'Ang mais, at ang uod na kumain dito',
+        text: [
+          'Habang itinatayo ang kural, tumutubo naman ang mais na gagawing silage. Noong Agosto 10, butas-butas na ang dahon ng ilang puno. Mukhang fall armyworm ang may gawa, ang uod na kumakain sa pinakaubod ng batang mais.',
+          'Nakabawi pa rin ang taniman. Noong Agosto 21, luntian na ito mula dulo hanggang dulo, at pagpasok ng Setyembre ay namumulaklak na sa taas na mga anim na talampakan.',
+        ],
+        photos: [
+          ['farm-corn-field', 'Ang taniman noong Agosto 21'],
+          ['farm-corn-damage', 'Mga dahong kinain ng uod, Agosto 10'],
+          ['farm-corn-height', 'Pagsukat noong Setyembre 1'],
+          ['farm-corn-ear', 'Nagkakalaman na ang bunga, Setyembre 5'],
+        ],
+      },
+      {
+        id: 'silage',
+        when: 'Setyembre',
+        title: 'Pagpuno ng silo',
+        text: [
+          'Noong Setyembre 17, tinabas ang mais at hinakot nang buo sa trak, saka idinaan sa chopper na diretsong nagbubuga sa silo. May sapin na plastic ang mga pader. Lumang gulong, hollow blocks at mga sako ang pandagan sa takip para hindi pasukin ng hangin.',
+        ],
+        photos: [
+          ['farm-silo-filling', 'Pagpasok ng tinadtad na mais, Setyembre 17'],
+          ['farm-corn-truck', 'Isang karga mula sa bukid, umaga ring iyon'],
+          ['farm-silo-lined', 'Plastic at mga pandagan, Setyembre 15'],
+        ],
+      },
+      {
+        id: 'floor',
+        when: 'Oktubre',
+        title: 'Pagbuhos ng sahig',
+        text: [
+          'Noong Oktubre 8, binuhusan ng semento ang sahig ng kural sa ibabaw ng mga bakal. Nilagyan ito ng mga guhit na parang parilya para may kapitan ang paa ng baka kapag basa. Sumunod ang inuman sa maikling gilid.',
+          'Inararo ulit ang lupa sa buwan ding iyon.',
+        ],
+        photos: [
+          ['farm-floor-pour', 'Araw ng buhos, Oktubre 8'],
+          ['farm-floor-done', 'Ang sahig kinabukasan'],
+          ['farm-water-trough', 'Paggawa ng inuman, Oktubre 28'],
+          ['farm-ploughed', 'Pag-aararo, Oktubre 3'],
+        ],
+      },
+      {
+        id: 'cattle',
+        when: 'Disyembre',
+        title: 'Ang mga unang baka',
+        text: [
+          'Noong katapusan ng Nobyembre, kumuha kami ng isang sakong silage para tingnan, mahigit sampung linggo mula nang punuin ang silo. Noong Disyembre 1, tumingin kami ng mga torong lahing Brahman. Pagdating ng Disyembre 6, kumakain na sa pakainan namin ang mga una sa kanila.',
+          'Sariwang damo muna ang kinain nila, at silage na pagdating ng kalagitnaan ng buwan. Nagkabit din ng net na panlilim sa tabi ng bubong. Noong Disyembre 17, umaandar na naman ang mga chopper para magdagdag ng mais sa silo.',
+        ],
+        photos: [
+          ['farm-first-cattle', 'Maagang umaga, Disyembre 6'],
+          ['farm-choosing', 'Pagtingin ng mga toro, Disyembre 1'],
+          ['farm-feeding', 'Sariwang damo sa pakainan, Disyembre 10'],
+          ['farm-resting', 'Nakahiga sa mismong pagkain, Disyembre 15'],
+          ['farm-silage', 'Ang unang silage na inilabas, Nobyembre 28'],
+          ['farm-chopping', 'Pagpuno ulit, Disyembre 17'],
+        ],
+      },
     ],
-    stepsTitle: 'Nasaan na kami',
-    steps: [
-      ['done', 'Pagpaplano at pag-aaral', 'Pagbisita sa mga farm at palengke, at pag-aaral ng pagpapataba at feeds.'],
-      ['now', 'Pagtatayo ng farm', 'Kural, tubig, taniman ng damo. Ginagawa na ngayon.'],
-      ['next', 'Unang batch ng baka', 'Darating ang una naming grupo ng feeder.'],
-      ['next', 'Unang benta at pagbabahagi ng resulta', 'Ilalabas namin dito ang totoong numero.'],
+    nextTitle: 'Ano ang susunod',
+    next: [
+      ['Pagtimbang at pagrekord', 'Timbang, feeds, gastos at benta, lahat naka-record. Dito namin malalaman kung talagang kumikita ang bakahan.'],
+      ['Ang unang benta', 'Kapag naibenta na ang mga unang baka, ilalabas namin dito ang totoong numero.'],
     ],
     followTitle: 'Sumubaybay',
-    follow: 'Makakatanggap ng balita mula sa farm ang mga miyembro habang itinatayo at nilalagyan ito ng baka.',
+    follow: 'Libre ang membership, at makakatanggap ng balita mula sa bakahan ang mga miyembro.',
   },
-}[lang];
+};
+const copy = story[lang];
 ---
 
-<Base lang={lang} title={t('farm.title')} description={copy.lead} image="farm-borongan">
+<Base lang={lang} title={t('farm.title')} description={copy.lead} image="farm-pen">
   <section class="page-head">
-    <div class="container farm-head">
+    <div class="container intro">
       <div>
         <h1>{t('farm.title')}</h1>
         <p class="lead">{copy.lead}</p>
       </div>
-      <div class="farm-head__art"><Photo name="farm-borongan" lang={lang} eager sizes="(min-width: 860px) 520px, 100vw" /></div>
+      <Photo name="farm-pen" lang={lang} eager sizes="(min-width: 860px) 620px, 100vw" />
     </div>
   </section>
 
-  <section class="section">
-    <div class="container prose">
-      <h2>{copy.whyTitle}</h2>
-      <p>{copy.why}</p>
+  <nav class="months" aria-label={copy.jump}>
+    <div class="container">
+      <div class="chips">{copy.chapters.map((c) => <a href={`#${c.id}`}>{c.when}</a>)}</div>
     </div>
-  </section>
+  </nav>
+
+  {
+    copy.chapters.map((c) => (
+      <section class="chapter" id={c.id}>
+        <div class="container chapter__grid">
+          <div class="chapter__text">
+            <p class="chapter__when">{c.when} 2026</p>
+            <h2>{c.title}</h2>
+            {c.text.map((p) => <p>{p}</p>)}
+          </div>
+          <div class:list={['shots', c.photos.length === 2 ? 'shots--pair' : c.photos.length % 2 === 0 && 'shots--even']}>
+            {c.photos.map(([key, caption], i) => (
+              <Photo name={key} lang={lang} caption={caption} sizes={i === 0 ? '(min-width: 860px) 700px, 100vw' : '(min-width: 860px) 345px, 50vw'} />
+            ))}
+          </div>
+        </div>
+      </section>
+    ))
+  }
 
   <section class="section section--tint">
-    <div class="container">
-      <h2>{copy.planTitle}</h2>
-      <dl class="plan">
-        {
-          copy.plan.map(([title, body]) => (
-            <div>
-              <dt>{title}</dt>
-              <dd>{body}</dd>
-            </div>
-          ))
-        }
-      </dl>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="container">
-      <h2>{copy.stepsTitle}</h2>
-      <ol class="timeline">
-        {
-          copy.steps.map(([state, title, body]) => (
-            <li class={`timeline__item timeline__item--${state}`}>
-              <h3>{title}</h3>
-              <p class="muted">{body}</p>
-            </li>
-          ))
-        }
-      </ol>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="container">
-      <div style="max-width:760px">
+    <div class="container after">
+      <div>
+        <h2>{copy.nextTitle}</h2>
+        <dl>
+          {
+            copy.next.map(([title, body]) => (
+              <div>
+                <dt>{title}</dt>
+                <dd>{body}</dd>
+              </div>
+            ))
+          }
+        </dl>
+      </div>
+      <div>
+        <h2>{copy.whyTitle}</h2>
+        <p>{copy.why}</p>
         <h2>{copy.followTitle}</h2>
-        <p class="lead" style="margin-bottom:20px">{copy.follow}</p>
+        <p>{copy.follow}</p>
         <a class="btn btn--primary" href={href(lang, '/signup')}>{t('nav.signup')}</a>
       </div>
     </div>
@@ -119,72 +307,95 @@ const copy = {
 </Base>
 
 <style>
-  .plan {
-    display: grid;
-    gap: 0;
-    margin: 0;
-    border-top: 1px solid var(--green-200);
-  }
-  .plan div {
-    display: grid;
-    gap: 4px 32px;
-    padding: 16px 0;
-    border-bottom: 1px solid var(--green-200);
-  }
-  @media (min-width: 760px) {
-    .plan div {
-      grid-template-columns: 240px 1fr;
-    }
-  }
-  .plan dt {
-    font-weight: 700;
-    color: var(--green-900);
-  }
-  .plan dd {
-    margin: 0;
-  }
-  .farm-head {
+  .intro {
     display: grid;
     gap: 24px;
     align-items: center;
   }
-  @media (min-width: 860px) {
-    .farm-head {
-      grid-template-columns: 1.1fr 1fr;
+  .months {
+    position: sticky;
+    top: 66px;
+    z-index: 30;
+    background: var(--cream);
+    border-bottom: 1px solid var(--border);
+  }
+  .months .chips {
+    margin-block: 0;
+    padding-block: 10px;
+  }
+  .chapter {
+    padding: 36px 0;
+    border-bottom: 1px solid var(--border);
+    scroll-margin-top: 126px;
+  }
+  .chapter__grid {
+    display: grid;
+    gap: 16px;
+  }
+  .chapter__when {
+    margin: 0 0 2px;
+    font-weight: 700;
+    color: #8a5f12;
+  }
+  .chapter h2 {
+    margin-bottom: 0.4em;
+  }
+  .shots {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 10px;
+    align-items: start;
+  }
+  .shots:not(.shots--pair) > :global(:first-child) {
+    grid-column: 1 / -1;
+  }
+  /* Even number of photos: one large and an odd number left, so the last goes full width too */
+  .shots--even > :global(:last-child) {
+    grid-column: 1 / -1;
+  }
+  @media (max-width: 859px) {
+    .shots--pair > :global(*) {
+      grid-column: 1 / -1;
     }
   }
-  .timeline {
-    list-style: none;
+  .after {
+    display: grid;
+    gap: 32px;
+  }
+  dl {
     margin: 0;
-    padding: 0 0 0 28px;
-    border-left: 3px solid var(--green-200);
-    max-width: 680px;
   }
-  .timeline__item {
-    position: relative;
-    padding: 0 0 22px 8px;
+  dl > div {
+    padding: 14px 0;
+    border-top: 1px solid var(--green-200);
   }
-  .timeline__item::before {
-    content: '';
-    position: absolute;
-    left: -38px;
-    top: 4px;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: var(--white);
-    border: 3px solid var(--green-200);
+  dt {
+    font-weight: 700;
+    color: var(--green-900);
   }
-  .timeline__item--done::before {
-    background: var(--green-600);
-    border-color: var(--green-600);
+  dd {
+    margin: 0;
   }
-  .timeline__item--now::before {
-    background: var(--straw-500);
-    border-color: var(--straw-600);
-    box-shadow: 0 0 0 5px var(--straw-100);
-  }
-  .timeline__item h3 {
-    margin-bottom: 0.2em;
+  @media (min-width: 860px) {
+    .intro {
+      grid-template-columns: 1fr 1.3fr;
+      gap: 40px;
+    }
+    .chapter {
+      padding: 56px 0;
+    }
+    .chapter__grid {
+      grid-template-columns: 1fr 1.9fr;
+      gap: 48px;
+    }
+    .chapter__text {
+      position: sticky;
+      top: 150px;
+      align-self: start;
+    }
+    .after {
+      grid-template-columns: 1fr 1fr;
+      gap: 56px;
+    }
   }
 </style>

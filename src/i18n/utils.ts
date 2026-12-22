@@ -58,6 +58,11 @@ export function formatDate(lang: Lang, value: string | Date): string {
   return d.toLocaleDateString(locales[lang], { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Asia/Manila' });
 }
 
+/** 'YYYY-MM' → 'June 2026' */
+export function formatMonth(lang: Lang, ym: string): string {
+  return new Date(`${ym}-15T00:00:00Z`).toLocaleDateString(locales[lang], { year: 'numeric', month: 'long', timeZone: 'UTC' });
+}
+
 export function formatPeso(value: number): string {
   return '₱' + value.toLocaleString('en-PH', { maximumFractionDigits: value < 1000 ? 2 : 0 });
 }

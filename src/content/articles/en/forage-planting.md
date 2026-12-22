@@ -49,6 +49,11 @@ Napier wants deep soil of at least moderate fertility. Plow and harrow as you wo
 
 Have the soil tested before you buy fertilizer. Your MAO can tell you where to bring a soil sample. Tropical Forages says guinea grass needs lime if the soil pH is below 5.
 
+<figure>
+<img src="/images/photos/farm-ploughed-800.webp" alt="Freshly ploughed dark soil with people working at the far end" width="800" height="533" loading="lazy">
+<figcaption>Ploughed ground on our farm, October 2026.</figcaption>
+</figure>
+
 ## Planting Napier from cuttings
 
 Napier is planted from stem pieces, not seed.

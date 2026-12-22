@@ -16,9 +16,10 @@ def crop(im,ratio):
     if abs(w/h-ratio)<0.02: return im
     return ImageOps.fit(im,(w,int(w/ratio)) if w/h<ratio else (int(h*ratio),h),centering=(0.5,0.45))
 # per-photo crop ratio (3:2 default; hero keeps 3:2; tall/square sources fit to 3:2)
-for f in sorted(os.listdir('orig')):
-    key=f[:-4]; im=Image.open('orig/'+f); im=ImageOps.exif_transpose(im)
-    im=grade(crop(im,3/2))
-    for w in (1600,800):
-        x=im.copy(); x.thumbnail((w,w)); x.save(f'out/{key}-{w}.webp','WEBP',quality=76,method=6)
-    print(key, im.size, os.path.getsize(f'out/{key}-1600.webp')//1024,'KB /',os.path.getsize(f'out/{key}-800.webp')//1024,'KB')
+if __name__ == '__main__':
+    for f in sorted(os.listdir('orig')):
+        key=f[:-4]; im=Image.open('orig/'+f); im=ImageOps.exif_transpose(im)
+        im=grade(crop(im,3/2))
+        for w in (1600,800):
+            x=im.copy(); x.thumbnail((w,w)); x.save(f'out/{key}-{w}.webp','WEBP',quality=76,method=6)
+        print(key, im.size, os.path.getsize(f'out/{key}-1600.webp')//1024,'KB /',os.path.getsize(f'out/{key}-800.webp')//1024,'KB')

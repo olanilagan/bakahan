@@ -1,0 +1,28 @@
+---
+// One guide as a photo tile. Used on the home page, the guides page and under each guide.
+import { href, useT, type Lang } from '../i18n/utils';
+import type { UIKey } from '../i18n/ui';
+import { GUIDE_COVERS, photoSrc } from '../lib/photos';
+import { isNew, slugOf, type Guide } from '../lib/guides';
+
+interface Props {
+  guide: Guide;
+  lang: Lang;
+}
+const { guide, lang } = Astro.props;
+const t = useT(lang);
+const slug = slugOf(guide);
+const cover = GUIDE_COVERS[slug] ?? 'farm-corn-ear';
+---
+
+<li class="tile">
+  <img src={photoSrc(cover, 800)} alt="" width="800" height="533" loading="lazy" decoding="async" />
+  <div class="tile__body">
+    <span class="tag">{t(`cat.${guide.data.category}` as UIKey)}</span>
+    <h3><a href={href(lang, `/learn/${slug}`)}>{guide.data.title}</a></h3>
+    <p class="small muted tile__meta">
+      {isNew(guide) && <strong class="tile__new">{t('learn.new')}</strong>}
+      {guide.data.readingMinutes && <span>{guide.data.readingMinutes} {t('learn.minutes')}</span>}
+    </p>
+  </div>
+</li>
