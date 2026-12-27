@@ -20,6 +20,7 @@ const ERRORS = {
   pen_not_empty: "Move the cattle out of this pen first.",
   not_a_member: "Your email is not on the farm list yet. Ask an admin to add you.",
   forbidden: "You don't have access to that.",
+  leftover_over_fill: "The leftover can't be more than the last fill.",
   cant_change_self: "You can't change your own role or access. Ask another admin.",
 };
 
@@ -167,6 +168,16 @@ const moveFields = (sign, feedId) => [
   { name: "date", label: "Date", type: "date", required: true, value: today(), half: true },
   { name: "qty", label: sign > 0 ? "Quantity received" : "Quantity used", type: "number", required: true, half: true },
   ...(sign < 0 ? [{ name: "pen_id", label: "Fed to pen", type: "select", options: penOpts() }] : []),
+  { name: "notes", label: "Notes" },
+];
+
+const nowTime = () => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit" }).format(new Date());
+const scoreFields = (isNew) => [
+  { name: "pen_id", label: "Pen", type: "select", options: penOpts() },
+  { name: "leftover_kg", label: "Leftover feed (kg), 0 if empty", type: "number", required: true, half: true },
+  { name: "fill_kg", label: "Last fill (kg), if known", type: "number", half: true },
+  { name: "date", label: "Date", type: "date", required: true, value: today(), half: true },
+  { name: "time", label: "Time", type: "time", value: isNew ? nowTime() : "", half: true },
   { name: "notes", label: "Notes" },
 ];
 
@@ -737,12 +748,18 @@ async function pens() {
   };
 }
 
+const scoreRow = (s) => `<li class="row" data-score="${s.id}"><span class="main"><span class="title">${esc(s.pen_name || "No pen")}</span>
+  <div class="sub">${[fmtDate(s.date), s.time && clock(s.time), s.notes, (s.created_by || "").split("@")[0]].filter(Boolean).map(esc).join(" · ")}</div></span>
+  <span class="right"><b>${num(s.leftover_kg, 2)}</b> kg left${s.fill_kg ? `<div class="sub">${num(s.leftover_kg / s.fill_kg * 100, 1)}% of ${num(s.fill_kg, 2)} kg</div>` : ""}</span></li>`;
+
 async function feeds() {
-  await needLists("feeds");
+  const [scores] = await Promise.all([api("feed_scores"), needLists("feeds", "pens")]);
+  const SHOWN = 10;
   view.innerHTML = `
     <div class="head"><h1>Feeds and silage</h1><button class="btn small" id="add">Add feed</button></div>
     <div class="actions">
       <button class="btn" id="used">Feed used</button><button class="btn ghost" id="recv">Feed received</button>
+      <button class="btn ghost" id="score">Feed scoring</button>
     </div>
     <section class="card"><ul class="list">${S.feeds.length ? S.feeds.map((f) => {
       const low = f.reorder_at != null && f.on_hand <= f.reorder_at;
@@ -750,11 +767,21 @@ async function feeds() {
       return `<li class="row" data-id="${f.id}"><span class="main"><span class="title">${esc(f.name)}</span>
         <div class="sub">${[FEEDCAT.find(([k]) => k === f.category)?.[1], f.supplier, f.expires_on ? "use by " + fmtDate(f.expires_on) : ""].filter(Boolean).map(esc).join(" · ")}</div></span>
         <span class="right"><b>${num(f.on_hand, 1)}</b> ${esc(f.unit)}<div>${f.archived ? `<span class="tag archived">Archived</span>` : (low ? `<span class="tag low">Low</span> ` : "") + (soon ? `<span class="tag warn">Use soon</span>` : "")}</div></span></li>`;
-    }).join("") : `<li class="empty">No feeds yet. Add what you keep in stock, like concentrate, rice bran, silage or minerals.</li>`}</ul></section>`;
+    }).join("") : `<li class="empty">No feeds yet. Add what you keep in stock, like concentrate, rice bran, silage or minerals.</li>`}</ul></section>
+    <section class="card"><h2>Feed scoring</h2><p class="small muted">Feed left over from the last fill. Tap an entry to change it.</p>
+      <ul class="list" id="scores">${scores.length ? scores.slice(0, SHOWN).map(scoreRow).join("") : `<li class="empty">Nothing recorded yet. Weigh what's left before the next fill, then tap "Feed scoring".</li>`}</ul>
+      ${scores.length > SHOWN ? `<button class="btn ghost small" id="moreScores">Show older entries</button>` : ""}</section>`;
   $("#add").onclick = () => add("feeds", feedFields(), "Add feed");
   $("#used").onclick = () => recordMove(-1);
   $("#recv").onclick = () => recordMove(1);
-  view.onclick = (e) => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) location.hash = "feeds/" + id; };
+  $("#score").onclick = () => add("feed_scores", scoreFields(true), "Feed scoring");
+  if ($("#moreScores")) $("#moreScores").onclick = (e) => { $("#scores").innerHTML = scores.map(scoreRow).join(""); e.target.remove(); };
+  view.onclick = (e) => {
+    const sc = e.target.closest("[data-score]")?.dataset.score;
+    if (sc) return edit("feed_scores", scoreFields(), "Edit feed scoring", scores.find((s) => String(s.id) === sc));
+    const id = e.target.closest("[data-id]")?.dataset.id;
+    if (id) location.hash = "feeds/" + id;
+  };
 }
 
 async function feedDetail(id) {

@@ -70,6 +70,11 @@ const RESOURCES = {
     required: ["feed_id", "date", "qty"],
     cols: { feed_id: INT, date: DATE, qty: NUM, pen_id: INT, notes: T(300) },
   },
+  feed_scores: {
+    read: "staff", write: "staff", del: "admin",
+    required: ["date", "leftover_kg"],
+    cols: { date: DATE, time: TIME, pen_id: INT, leftover_kg: NUM, fill_kg: NUM, notes: T(300) },
+  },
   money: {
     read: "admin", write: "admin", del: "admin",
     required: ["date", "description", "category"],
@@ -244,6 +249,7 @@ async function api(request, env, url, me) {
     const input = await body(request);
     const row = clean(res, input, me, true);
     if (table === "events") checkEvent(row);
+    if (table === "feed_scores") checkScore(row);
     if (table === "money" && !row.amount_in && !row.amount_out) throw new HttpError(400, "missing_amount");
     const cols = Object.keys(row);
     const r = await db.prepare(
@@ -259,6 +265,7 @@ async function api(request, env, url, me) {
     if (!can(me, res.write)) throw new HttpError(403, "forbidden");
     const row = clean(res, await body(request), me, false);
     if (table === "events") checkEvent(row);
+    if (table === "feed_scores") checkScore(row);
     const cols = Object.keys(row);
     if (!cols.length) throw new HttpError(400, "nothing_to_update");
     const r = await db.prepare(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`)
@@ -287,6 +294,7 @@ async function api(request, env, url, me) {
         db.prepare("UPDATE cattle SET pen_id = NULL WHERE pen_id = ?").bind(id),
         db.prepare("UPDATE health SET pen_id = NULL WHERE pen_id = ?").bind(id),
         db.prepare("UPDATE stock_moves SET pen_id = NULL WHERE pen_id = ?").bind(id),
+        db.prepare("UPDATE feed_scores SET pen_id = NULL WHERE pen_id = ?").bind(id),
         db.prepare("DELETE FROM pens WHERE id = ?").bind(id),
       ]);
     } else {
@@ -333,6 +341,11 @@ async function list(db, me, table, url) {
       JOIN feeds f ON f.id = s.feed_id LEFT JOIN pens p ON p.id = s.pen_id
       ${feed ? "WHERE s.feed_id = ?" : ""} ORDER BY s.date DESC, s.id DESC LIMIT 300`;
     ({ results: rows } = await (feed ? db.prepare(sql).bind(toId(feed)) : db.prepare(sql)).all());
+  } else if (table === "feed_scores") {
+    ({ results: rows } = await db.prepare(
+      `SELECT s.*, p.name AS pen_name FROM feed_scores s LEFT JOIN pens p ON p.id = s.pen_id
+       ORDER BY s.date DESC, COALESCE(s.time, '') DESC, s.id DESC LIMIT 300`
+    ).all());
   } else if (table === "health") {
     ({ results: rows } = await db.prepare(
       `SELECT h.*, c.tag, p.name AS pen_name FROM health h LEFT JOIN cattle c ON c.id = h.cattle_id
@@ -388,6 +401,7 @@ async function summary(db, me) {
     db.prepare(`SELECT 'weight' kind, w.date, c.tag || ' · ' || printf('%g', w.kg) || ' kg' AS text, w.created_by FROM weights w JOIN cattle c ON c.id = w.cattle_id
       UNION ALL SELECT 'health', h.date, h.kind || COALESCE(' · ' || h.product, '') || COALESCE(' · ' || c.tag, ''), h.created_by FROM health h LEFT JOIN cattle c ON c.id = h.cattle_id
       UNION ALL SELECT 'stock', s.date, f.name || ' ' || (CASE WHEN s.qty > 0 THEN '+' ELSE '' END) || printf('%g', s.qty) || ' ' || f.unit, s.created_by FROM stock_moves s JOIN feeds f ON f.id = s.feed_id
+      UNION ALL SELECT 'feed scoring', s.date, COALESCE(p.name || ' · ', '') || printf('%g', s.leftover_kg) || ' kg left', s.created_by FROM feed_scores s LEFT JOIN pens p ON p.id = s.pen_id
       ORDER BY 2 DESC LIMIT 15`),
     db.prepare(BANNERS_NOW),
     db.prepare("SELECT * FROM events WHERE date <= ? AND (repeat IS NOT NULL OR COALESCE(end_date, date) >= ?)").bind(week, day),
@@ -409,6 +423,12 @@ async function summary(db, me) {
 function checkEvent(row) {
   if (row.end_date && row.date && row.end_date < row.date) throw new HttpError(400, "bad_end_date");
   if (row.repeat && row.repeat_until && row.date && row.repeat_until < row.date) throw new HttpError(400, "bad_repeat_until");
+}
+
+function checkScore(row) {
+  if (row.leftover_kg < 0) throw new HttpError(400, "bad_leftover_kg");
+  if (row.fill_kg != null && row.fill_kg <= 0) throw new HttpError(400, "bad_fill_kg");
+  if (row.fill_kg != null && row.leftover_kg > row.fill_kg) throw new HttpError(400, "leftover_over_fill");
 }
 
 const clock = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
